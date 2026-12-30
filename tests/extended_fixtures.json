@@ -1,0 +1,263 @@
+{
+  "schema_version": "rope-sink-probe-extended-fixtures-v1",
+  "provenance": "Extended edge-case, boundary, and schema-validation fixtures complementing tests/fixtures.json.",
+  "extended_sink_fixtures": [
+    {
+      "row_id": "S-11_cancellation_subnormal_lse",
+      "description": "Valid normal inputs whose max_logit + ln_s cancels to subnormal -2.605985e-309; must flush log_sum_exp to +0.0 without panicking.",
+      "input": {
+        "logits": [
+          -2.5e-308,
+          -708.39
+        ],
+        "logit_scale": 1.0,
+        "sink_mass_threshold": 0.5,
+        "sink_norm_entropy_threshold": 0.5
+      },
+      "expectations": {
+        "row_len": 2,
+        "max_logit": -2.5e-308,
+        "s_rest": 2.2394014988804677e-308,
+        "log_sum_exp": 0.0,
+        "probabilities": [
+          1.0,
+          2.2394014988804677e-308
+        ],
+        "top1_index": 0,
+        "top1_mass": 1.0,
+        "tail_mass": 2.2394014988804677e-308,
+        "pos0_mass": 1.0,
+        "entropy_nats": 1.588609029290815e-305,
+        "max_entropy_nats": 0.6931471805599453,
+        "normalized_entropy": 2.291878368469289e-305,
+        "effective_support": 1.0,
+        "top1_sink_flag": true,
+        "pos0_sink_flag": true
+      }
+    },
+    {
+      "row_id": "S-12_scaled_logit_subnormal_flush",
+      "description": "Valid logit_scale=1e-6 times z=1e-303 produces subnormal 1e-309; must flush scaled logit to +0.0 without panicking.",
+      "input": {
+        "logits": [
+          1e-303,
+          0.0
+        ],
+        "logit_scale": 1e-6,
+        "sink_mass_threshold": 0.5,
+        "sink_norm_entropy_threshold": 0.5
+      },
+      "expectations": {
+        "row_len": 2,
+        "max_logit": 0.0,
+        "s_rest": 1.0,
+        "log_sum_exp": 0.6931471805599453,
+        "probabilities": [
+          0.5,
+          0.5
+        ],
+        "top1_index": 0,
+        "top1_mass": 0.5,
+        "tail_mass": 0.5,
+        "pos0_mass": 0.5,
+        "entropy_nats": 0.6931471805599453,
+        "max_entropy_nats": 0.6931471805599453,
+        "normalized_entropy": 1.0,
+        "effective_support": 2.0,
+        "top1_sink_flag": false,
+        "pos0_sink_flag": false
+      }
+    },
+    {
+      "row_id": "S-13_zero_with_exponents",
+      "description": "Zero mantissas with negative/positive exponents (0e-400, 0.0e10, -0.0, 0.000e-999) must be accepted as +0.0, not falsely rejected as underflow.",
+      "raw_json": "{\"rows\": [{\"row_id\": \"S-13_zero_with_exponents\", \"logits\": [0e-400, 0.0e10, -0.0, 0.000e-999]}]}",
+      "expectations": {
+        "row_len": 4,
+        "max_logit": 0.0,
+        "s_rest": 3.0,
+        "log_sum_exp": 1.3862943611198906,
+        "probabilities": [
+          0.25,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "top1_index": 0,
+        "top1_mass": 0.25,
+        "tail_mass": 0.75,
+        "pos0_mass": 0.25,
+        "entropy_nats": 1.3862943611198906,
+        "max_entropy_nats": 1.3862943611198906,
+        "normalized_entropy": 1.0,
+        "effective_support": 4.0,
+        "top1_sink_flag": false,
+        "pos0_sink_flag": false
+      }
+    }
+  ],
+  "extended_negative_fixtures": [
+    {
+      "case_id": "N-23_min_phase_sep_below_min",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"min_phase_sep\": 1e-13}",
+      "expected_exit_code": 2,
+      "expected_error_code": "MIN_PHASE_SEP_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-24_min_phase_sep_above_pi",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"min_phase_sep\": 3.15}",
+      "expected_exit_code": 2,
+      "expected_error_code": "MIN_PHASE_SEP_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-25_sink_empty_rows",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": []}",
+      "expected_exit_code": 2,
+      "expected_error_code": "ROW_COUNT_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-26_logit_scale_below_min",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"low_scale\", \"logits\": [1.0, 0.0], \"logit_scale\": 1e-7}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "LOGIT_SCALE_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-27_logit_scale_above_max",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"high_scale\", \"logits\": [1.0, 0.0], \"logit_scale\": 1001.0}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "LOGIT_SCALE_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-28_sink_mass_threshold_zero",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"bad_mt0\", \"logits\": [1.0, 0.0], \"sink_mass_threshold\": 0.0}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SINK_THRESHOLD_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-29_sink_mass_threshold_above_one",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"bad_mt1\", \"logits\": [1.0, 0.0], \"sink_mass_threshold\": 1.01}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SINK_THRESHOLD_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-30_sink_norm_entropy_threshold_neg",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"bad_et_neg\", \"logits\": [1.0, 0.0], \"sink_norm_entropy_threshold\": -0.01}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SINK_THRESHOLD_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-31_sink_norm_entropy_threshold_above_one",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"bad_et_hi\", \"logits\": [1.0, 0.0], \"sink_norm_entropy_threshold\": 1.01}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SINK_THRESHOLD_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-32_non_integral_head_dim",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8.5, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_SCHEMA_MISMATCH"
+    },
+    {
+      "case_id": "N-33_float_token_on_int_field",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8.0, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_SCHEMA_MISMATCH"
+    },
+    {
+      "case_id": "N-34_exponent_token_on_int_field",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 1e3, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_SCHEMA_MISMATCH"
+    },
+    {
+      "case_id": "N-35_unknown_json_key",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"unexpected_key\": 1}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_SCHEMA_MISMATCH"
+    },
+    {
+      "case_id": "N-36_empty_methods",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"methods\": []}",
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_METHODS"
+    },
+    {
+      "case_id": "N-37_unknown_method",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"methods\": [\"bogus\"]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_METHODS"
+    },
+    {
+      "case_id": "N-38_duplicate_method",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"methods\": [\"yarn\", \"yarn\"]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_METHODS"
+    },
+    {
+      "case_id": "N-39_subnormal_alpha_non_yarn",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"alpha\": 1e-310, \"methods\": [\"unscaled\"]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SUBNORMAL_FLOAT_REJECTED"
+    },
+    {
+      "case_id": "N-40_invalid_yarn_bounds_non_yarn",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"alpha\": 40.0, \"beta\": 10.0, \"methods\": [\"unscaled\"]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_YARN_RAMP_BOUNDS"
+    }
+  ],
+  "positive_boundary_fixtures": [
+    {
+      "case_id": "B-01_rope_upper_cap_corner",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 4096, \"base\": 1e12, \"l_train\": 65536, \"l_ext\": 67108864, \"alpha\": 0.0, \"beta\": 1e6, \"min_phase_sep\": 3.141592653589793, \"position_stride\": 64, \"methods\": [\"unscaled\", \"linear_pi\", \"ntk_aware\", \"yarn\"]}"
+    },
+    {
+      "case_id": "B-02_rope_max_l_train_and_min_ramp",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 1e12, \"l_train\": 16777216, \"l_ext\": 16777216, \"alpha\": 0.0, \"beta\": 1e-9, \"min_phase_sep\": 1e-12, \"position_stride\": 64, \"methods\": [\"unscaled\", \"linear_pi\", \"ntk_aware\", \"yarn\"]}"
+    },
+    {
+      "case_id": "B-03_rope_zero_exponent_alpha",
+      "subcommand": "analyze",
+      "raw_json": "{\"d\": 8, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192, \"alpha\": 0e-400, \"beta\": 32.0, \"methods\": [\"yarn\"]}"
+    },
+    {
+      "case_id": "B-04_sink_upper_and_lower_caps",
+      "subcommand": "sink",
+      "raw_json": "{\"rows\": [{\"row_id\": \"max_caps\", \"logits\": [1e6, -1e6], \"logit_scale\": 1000.0, \"sink_mass_threshold\": 1.0, \"sink_norm_entropy_threshold\": 0.0}, {\"row_id\": \"min_scale\", \"logits\": [-1e6, 1e6], \"logit_scale\": 1e-6, \"sink_mass_threshold\": 1.0, \"sink_norm_entropy_threshold\": 1.0}]}"
+    }
+  ],
+  "discriminator_corrections": {
+    "D-03_ntk_wrong_exponent": {
+      "corrected_failing_assertion": "ntk_scaled_base == 63496.04207872797",
+      "note": "Fixes 1-ULP typo (...798 -> ...797) in frozen fixtures.json failing_assertions string."
+    },
+    "D-06_subnormal_acceptance_bypass": {
+      "pinned_mutation_site": "shared input float validator (parse_strict_f64 / validate_input_f64)",
+      "non_overlapping_target": "N-39_subnormal_alpha_non_yarn (alpha=1e-310) in addition to N-16_subnormal_float_literal",
+      "corrected_red_narrative": "Bypassing !is_subnormal() in the shared validator lets both N-16 (subnormal logit) and N-39 (subnormal alpha=1e-310) exit 0 instead of exit 2 / SUBNORMAL_FLOAT_REJECTED."
+    },
+    "D-08_ntk_d2_div_zero": {
+      "corrected_red_narrative": "Omitting d >= 4 guard computes exponent 2 / 0 = +inf and ntk_scaled_base = Infinity; finalize_output_f64 rejects non-finite output with NON_FINITE_OUTPUT instead of panicking or emitting Infinity, failing N-04's expected error_code == NTK_REQUIRES_HEAD_DIM_AT_LEAST_4."
+    }
+  }
+}

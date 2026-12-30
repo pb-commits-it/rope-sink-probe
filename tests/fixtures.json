@@ -1,0 +1,3120 @@
+{
+  "schema_version": "rope-sink-probe-fixtures-v1",
+  "project": "rope-sink-probe",
+  "expectation_provenance": "All numerical expectations are hand-derived from closed-form IEEE-754 binary64 expressions and cross-checked against an independent 400-digit Python decimal oracle (max relative discrepancy < 1e-14).",
+  "canonical_tolerances": {
+    "float_rel_tol": 1e-12,
+    "float_abs_tol": 1e-12,
+    "ood_boundary_eps": 1e-12,
+    "discrete_and_flag_fields": "exact"
+  },
+  "rope_fixtures": [
+    {
+      "fixture_id": "F-01_d8_primary_4way",
+      "description": "Canonical d=8 worked example (L_train=2048, L_ext=8192, base=10000, s=4, alpha=1, beta=32, min_phase_sep=0.08) contrasting Unscaled RoPE OOD extrapolation on i=3, Linear PI 4x fast-dim collapse, NTK-aware leaked compression on i=1, and YaRN fast-dim preservation with slow-dim scaling.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.08,
+        "position_stride": 1,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "ntk_aware",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [
+                3
+              ],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 4.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.01,
+                "effective_lambda": 628.3185307179587,
+                "ext_rotations": 13.037972938088066,
+                "delta_phi": 0.01,
+                "folded_alias_rad": 0.009999999999999787,
+                "adj_cosine": 0.9999500004166653,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 81.91,
+                "ext_full_wraps": 13,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.001,
+                "effective_lambda": 6283.185307179586,
+                "ext_rotations": 1.3037972938088067,
+                "delta_phi": 0.001,
+                "folded_alias_rad": 0.0009999999999998899,
+                "adj_cosine": 0.9999995000000417,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8.191,
+                "ext_full_wraps": 1,
+                "ood_phase_extrapolated": true,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [
+                1
+              ],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 0.25,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 0.25,
+                "effective_lambda": 25.132741228718345,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 0.25,
+                "folded_alias_rad": 0.25,
+                "adj_cosine": 0.9689124217106447,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.75,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.025,
+                "effective_lambda": 251.32741228718345,
+                "ext_rotations": 32.594932345220165,
+                "delta_phi": 0.025,
+                "folded_alias_rad": 0.02499999999999991,
+                "adj_cosine": 0.9996875162757026,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 204.775,
+                "ext_full_wraps": 32,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": true,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0025,
+                "effective_lambda": 2513.2741228718346,
+                "ext_rotations": 3.2594932345220164,
+                "delta_phi": 0.0025,
+                "folded_alias_rad": 0.0024999999999999467,
+                "adj_cosine": 0.9999968750016276,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 20.4775,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "ntk_aware": {
+            "method": "ntk_aware",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [
+                1
+              ],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.06299605249474366,
+                "effective_lambda": 99.7393496632801,
+                "ext_rotations": 82.13408276328431,
+                "delta_phi": 0.06299605249474366,
+                "folded_alias_rad": 0.06299605249474372,
+                "adj_cosine": 0.9980164048071205,
+                "compression_ratio": 1.5874010519681996,
+                "phase_excursion_ratio": 2.5198420997897464,
+                "ext_max_phase_rad": 516.0006659844453,
+                "ext_full_wraps": 82,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": true,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.003968502629920499,
+                "effective_lambda": 1583.263485781149,
+                "ext_rotations": 5.174122989363479,
+                "delta_phi": 0.003968502629920499,
+                "folded_alias_rad": 0.003968502629920323,
+                "adj_cosine": 0.9999921255037728,
+                "compression_ratio": 2.519842099789746,
+                "phase_excursion_ratio": 1.5874010519681996,
+                "ext_max_phase_rad": 32.506005041678804,
+                "ext_full_wraps": 5,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ],
+            "ntk_scaled_base": 63496.04207872797
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0030466515889972625,
+                "effective_lambda": 2062.3248585006586,
+                "ext_rotations": 3.9722160969129314,
+                "delta_phi": 0.0030466515889972625,
+                "folded_alias_rad": 0.0030466515889973067,
+                "adj_cosine": 0.9999953589606375,
+                "compression_ratio": 3.2822919549167344,
+                "phase_excursion_ratio": 1.218660635598905,
+                "ext_max_phase_rad": 24.95512316547658,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.07288687853296827,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.0,
+                "yarn_band": "low_freq_interpolated"
+              }
+            ],
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-02_d8_strict_phase_floor_030",
+      "description": "Same d=8 config with min_phase_sep=0.30 proving naive Linear PI collapses even fastest pair i=0 (delta_phi=0.25 < 0.30 -> all_pairs_collapsed=true) while Unscaled, NTK-aware, and YaRN preserve i=0 (delta_phi=1.0).",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.3,
+        "position_stride": 1,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "ntk_aware",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [
+                3
+              ],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 4.0
+            },
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                0,
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [
+                0
+              ],
+              "all_pairs_collapsed": true,
+              "max_delta_phi": 0.25,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 0.25,
+                "effective_lambda": 25.132741228718345,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 0.25,
+                "folded_alias_rad": 0.25,
+                "adj_cosine": 0.9689124217106447,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.75,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": true,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.025,
+                "effective_lambda": 251.32741228718345,
+                "ext_rotations": 32.594932345220165,
+                "delta_phi": 0.025,
+                "folded_alias_rad": 0.02499999999999991,
+                "adj_cosine": 0.9996875162757026,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 204.775,
+                "ext_full_wraps": 32,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0025,
+                "effective_lambda": 2513.2741228718346,
+                "ext_rotations": 3.2594932345220164,
+                "delta_phi": 0.0025,
+                "folded_alias_rad": 0.0024999999999999467,
+                "adj_cosine": 0.9999968750016276,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 20.4775,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "ntk_aware": {
+            "method": "ntk_aware",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "ntk_scaled_base": 63496.04207872797,
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0030466515889972625,
+                "effective_lambda": 2062.3248585006586,
+                "ext_rotations": 3.9722160969129314,
+                "delta_phi": 0.0030466515889972625,
+                "folded_alias_rad": 0.0030466515889973067,
+                "adj_cosine": 0.9999953589606375,
+                "compression_ratio": 3.2822919549167344,
+                "phase_excursion_ratio": 1.218660635598905,
+                "ext_max_phase_rad": 24.95512316547658,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.07288687853296827,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.0,
+                "yarn_band": "low_freq_interpolated"
+              }
+            ],
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-03_d8_exact_dyadic_boundary_025",
+      "description": "Exact IEEE-754 dyadic boundary min_phase_sep=0.25 (2^-2): Linear PI i=0 has exact delta_phi=0.25, so strict inequality delta_phi < min_phase_sep evaluates false.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.25,
+        "position_stride": 1,
+        "methods": [
+          "linear_pi",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 0.25,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 0.25,
+                "effective_lambda": 25.132741228718345,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 0.25,
+                "folded_alias_rad": 0.25,
+                "adj_cosine": 0.9689124217106447,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.75,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.025,
+                "effective_lambda": 251.32741228718345,
+                "ext_rotations": 32.594932345220165,
+                "delta_phi": 0.025,
+                "folded_alias_rad": 0.02499999999999991,
+                "adj_cosine": 0.9996875162757026,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 204.775,
+                "ext_full_wraps": 32,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0025,
+                "effective_lambda": 2513.2741228718346,
+                "ext_rotations": 3.2594932345220164,
+                "delta_phi": 0.0025,
+                "folded_alias_rad": 0.0024999999999999467,
+                "adj_cosine": 0.9999968750016276,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 20.4775,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063,
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-04_d8_identity_no_extension",
+      "description": "Identity boundary L_ext == L_train == 2048 (s=1.0): all four methods yield identical effective spectra, compression_ratio=1.0, phase_excursion_ratio=1.0, zero OOD extrapolation, and zero compression-induced collapse.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 2048,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.08,
+        "position_stride": 1,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "ntk_aware",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 1.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 1.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "ntk_aware": {
+            "method": "ntk_aware",
+            "extension_factor": 1.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "ntk_scaled_base": 10000.0,
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 1.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.0,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 32.594932345220165,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 204.70000000000002,
+                "ext_full_wraps": 32,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.01,
+                "effective_lambda": 628.3185307179587,
+                "ext_rotations": 3.2594932345220164,
+                "delta_phi": 0.01,
+                "folded_alias_rad": 0.009999999999999787,
+                "adj_cosine": 0.9999500004166653,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 20.47,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.07288687853296827,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.001,
+                "effective_lambda": 6283.185307179586,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.001,
+                "folded_alias_rad": 0.0009999999999998899,
+                "adj_cosine": 0.9999995000000417,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.047,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.0,
+                "yarn_band": "low_freq_interpolated"
+              }
+            ],
+            "yarn_mscale": 1.0,
+            "yarn_mscale_sq": 1.0
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-05_d16_ntk_intermediate_ood",
+      "description": "d=16 extension (L_train=2048, L_ext=8192, base=10000, s=4): proves NTK-aware leaks OOD phase excursion (rho=1.219014) on intermediate training-incomplete pair i=6 while YaRN eliminates OOD on both i=6 and i=7 and leaves high-frequency pairs i=0,1,2 untouched.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 16,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.08,
+        "position_stride": 1,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "ntk_aware",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.31622776601683794,
+            "base_lambda": 19.869176531592203,
+            "train_rotations": 103.07422638998945,
+            "train_max_phase_rad": 647.3182370364673,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.03162277660168379,
+            "base_lambda": 198.69176531592203,
+            "train_rotations": 10.307422638998945,
+            "train_max_phase_rad": 64.73182370364673,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 4,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 5,
+            "base_theta": 0.0031622776601683794,
+            "base_lambda": 1986.9176531592202,
+            "train_rotations": 1.0307422638998944,
+            "train_max_phase_rad": 6.473182370364673,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 6,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          },
+          {
+            "pair_index": 7,
+            "base_theta": 0.00031622776601683794,
+            "base_lambda": 19869.176531592202,
+            "train_rotations": 0.10307422638998945,
+            "train_max_phase_rad": 0.6473182370364673,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 8,
+              "unseen_base_wavelength_pairs": [
+                6,
+                7
+              ],
+              "ood_phase_extrapolated_pairs": [
+                6,
+                7
+              ],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                3,
+                4,
+                5,
+                6,
+                7
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00031622776601683794,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 4.0
+            },
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 8,
+              "unseen_base_wavelength_pairs": [
+                6,
+                7
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6,
+                7
+              ],
+              "compression_induced_collapse_pairs": [
+                1,
+                2
+              ],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 0.25,
+              "min_delta_phi": 7.905694150420948e-05,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "ntk_aware": {
+            "method": "ntk_aware",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 8,
+              "unseen_base_wavelength_pairs": [
+                6,
+                7
+              ],
+              "ood_phase_extrapolated_pairs": [
+                6
+              ],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3,
+                4,
+                5,
+                6,
+                7
+              ],
+              "compression_induced_collapse_pairs": [
+                2
+              ],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 7.905694150420948e-05,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.2190136542044754
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.25941281701492275,
+                "effective_lambda": 24.220797489810018,
+                "ext_rotations": 338.2217288033754,
+                "delta_phi": 0.25941281701492275,
+                "folded_alias_rad": 0.2594128170149226,
+                "adj_cosine": 0.9665407648538765,
+                "compression_ratio": 1.2190136542044756,
+                "phase_excursion_ratio": 3.2813414240305514,
+                "ext_max_phase_rad": 2124.8503841692323,
+                "ext_full_wraps": 338,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0672950096316178,
+                "effective_lambda": 93.36777484058048,
+                "ext_rotations": 87.73905144454088,
+                "delta_phi": 0.0672950096316178,
+                "folded_alias_rad": 0.06729500963161783,
+                "adj_cosine": 0.9977365452263539,
+                "compression_ratio": 1.4859942891369486,
+                "phase_excursion_ratio": 2.691800385264712,
+                "ext_max_phase_rad": 551.2134238925814,
+                "ext_full_wraps": 87,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": true,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.017457188019584336,
+                "effective_lambda": 359.9196674820022,
+                "ext_rotations": 22.760634497445576,
+                "delta_phi": 0.017457188019584336,
+                "folded_alias_rad": 0.01745718801958418,
+                "adj_cosine": 0.9998476271629619,
+                "compression_ratio": 1.8114473285278132,
+                "phase_excursion_ratio": 2.208179027347625,
+                "ext_max_phase_rad": 142.9918270684153,
+                "ext_full_wraps": 22,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 4,
+                "effective_theta": 0.004528618321319533,
+                "effective_lambda": 1387.4398020252704,
+                "ext_rotations": 5.904400312029389,
+                "delta_phi": 0.004528618321319533,
+                "folded_alias_rad": 0.004528618321319566,
+                "adj_cosine": 0.9999897458255746,
+                "compression_ratio": 2.2081790273476245,
+                "phase_excursion_ratio": 1.8114473285278132,
+                "ext_max_phase_rad": 37.0939126699283,
+                "ext_full_wraps": 5,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 5,
+                "effective_theta": 0.0011747816359188909,
+                "effective_lambda": 5348.385704263247,
+                "ext_rotations": 1.5316771177273325,
+                "delta_phi": 0.0011747816359188909,
+                "folded_alias_rad": 0.0011747816359188867,
+                "adj_cosine": 0.9999993099441333,
+                "compression_ratio": 2.6918003852647123,
+                "phase_excursion_ratio": 1.4859942891369484,
+                "ext_max_phase_rad": 9.622636379811635,
+                "ext_full_wraps": 1,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 6,
+                "effective_theta": 0.00030475341355111886,
+                "effective_lambda": 20617.2762233085,
+                "ext_rotations": 0.3973366758669449,
+                "delta_phi": 0.00030475341355111886,
+                "folded_alias_rad": 0.0003047534135509622,
+                "adj_cosine": 0.9999999535626788,
+                "compression_ratio": 3.281341424030552,
+                "phase_excursion_ratio": 1.2190136542044754,
+                "ext_max_phase_rad": 2.4962352103972147,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": true,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 7,
+                "effective_theta": 7.905694150420948e-05,
+                "effective_lambda": 79476.70612636881,
+                "ext_rotations": 0.10307422638998945,
+                "delta_phi": 7.905694150420948e-05,
+                "folded_alias_rad": 7.905694150434073e-05,
+                "adj_cosine": 0.999999996875,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 0.6475554078609799,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ],
+            "ntk_scaled_base": 48760.54616817902
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 8,
+              "unseen_base_wavelength_pairs": [
+                6,
+                7
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                3,
+                4,
+                5,
+                6,
+                7
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 7.905694150420948e-05,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.31622776601683794,
+                "effective_lambda": 19.869176531592203,
+                "ext_rotations": 412.2969055599578,
+                "delta_phi": 0.31622776601683794,
+                "folded_alias_rad": 0.316227766016838,
+                "adj_cosine": 0.9504152802551828,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 2590.2216314439197,
+                "ext_full_wraps": 412,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.015026497703256057,
+                "effective_lambda": 418.1403698493294,
+                "ext_rotations": 19.591507040929496,
+                "delta_phi": 0.015026497703256057,
+                "folded_alias_rad": 0.015026497703256148,
+                "adj_cosine": 0.9998871043076906,
+                "compression_ratio": 2.1044675363595555,
+                "phase_excursion_ratio": 1.9007183199031237,
+                "ext_max_phase_rad": 123.08204268737036,
+                "ext_full_wraps": 19,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.3002394399677079,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 4,
+                "effective_theta": 0.0030466515889972625,
+                "effective_lambda": 2062.3248585006586,
+                "ext_rotations": 3.9722160969129314,
+                "delta_phi": 0.0030466515889972625,
+                "folded_alias_rad": 0.0030466515889973067,
+                "adj_cosine": 0.9999953589606375,
+                "compression_ratio": 3.2822919549167344,
+                "phase_excursion_ratio": 1.218660635598905,
+                "ext_max_phase_rad": 24.95512316547658,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.07288687853296827,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 5,
+                "effective_theta": 0.000792921404744199,
+                "effective_lambda": 7924.095969141579,
+                "ext_rotations": 1.0338087817085642,
+                "delta_phi": 0.000792921404744199,
+                "folded_alias_rad": 0.0007929214047441846,
+                "adj_cosine": 0.9999996856378395,
+                "compression_ratio": 3.9881350676723732,
+                "phase_excursion_ratio": 1.002975057796764,
+                "ext_max_phase_rad": 6.494819226259734,
+                "ext_full_wraps": 1,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.000991685932254659,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 6,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.00025,
+                "folded_alias_rad": 0.00024999999999986144,
+                "adj_cosine": 0.9999999687500002,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.0,
+                "yarn_band": "low_freq_interpolated"
+              },
+              {
+                "pair_index": 7,
+                "effective_theta": 7.905694150420948e-05,
+                "effective_lambda": 79476.70612636881,
+                "ext_rotations": 0.10307422638998945,
+                "delta_phi": 7.905694150420948e-05,
+                "folded_alias_rad": 7.905694150434073e-05,
+                "adj_cosine": 0.999999996875,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 0.6475554078609799,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.0,
+                "yarn_band": "low_freq_interpolated"
+              }
+            ],
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-06_d8_nyquist_stride4",
+      "description": "Discrete Nyquist aliasing check with position_stride=4 on d=8: Unscaled, NTK-aware, and YaRN alias pair i=0 (delta_phi=4.0 >= pi, folded_alias_rad=2*pi-4.0), while Linear PI (delta_phi=1.0 < pi) stays sub-Nyquist.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.08,
+        "position_stride": 4,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "ntk_aware",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [
+                3
+              ],
+              "nyquist_aliased_pairs": [
+                0
+              ],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 4.0,
+              "min_delta_phi": 0.004,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 4.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 4.0,
+                "folded_alias_rad": 2.2831853071795862,
+                "adj_cosine": -0.6536436208636119,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": true,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.4,
+                "folded_alias_rad": 0.3999999999999999,
+                "adj_cosine": 0.9210609940028851,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.01,
+                "effective_lambda": 628.3185307179587,
+                "ext_rotations": 13.037972938088066,
+                "delta_phi": 0.04,
+                "folded_alias_rad": 0.040000000000000036,
+                "adj_cosine": 0.9992001066609779,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 81.91,
+                "ext_full_wraps": 13,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.001,
+                "effective_lambda": 6283.185307179586,
+                "ext_rotations": 1.3037972938088067,
+                "delta_phi": 0.004,
+                "folded_alias_rad": 0.0040000000000000036,
+                "adj_cosine": 0.9999920000106667,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8.191,
+                "ext_full_wraps": 1,
+                "ood_phase_extrapolated": true,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 0.25,
+                "effective_lambda": 25.132741228718345,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.75,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.025,
+                "effective_lambda": 251.32741228718345,
+                "ext_rotations": 32.594932345220165,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 204.775,
+                "ext_full_wraps": 32,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.0025,
+                "effective_lambda": 2513.2741228718346,
+                "ext_rotations": 3.2594932345220164,
+                "delta_phi": 0.01,
+                "folded_alias_rad": 0.009999999999999787,
+                "adj_cosine": 0.9999500004166653,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 20.4775,
+                "ext_full_wraps": 3,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025,
+                "effective_lambda": 25132.741228718343,
+                "ext_rotations": 0.3259493234522017,
+                "delta_phi": 0.001,
+                "folded_alias_rad": 0.0009999999999998899,
+                "adj_cosine": 0.9999995000000417,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2.04775,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true
+              }
+            ]
+          },
+          "ntk_aware": {
+            "method": "ntk_aware",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [
+                0
+              ],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 4.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "ntk_scaled_base": 63496.04207872797,
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [
+                0
+              ],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 4.0,
+              "min_delta_phi": 0.001,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063,
+            "pairs_omitted_note": "Full per-pair spectrum matches F-01_d8_primary_4way; summary covers all pairs."
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-07_d8_yarn_misconfigured_alpha",
+      "description": "Misconfigured YaRN alpha=0.2 < 1.0 on d=8: training-incomplete pair i=3 (r=0.325949) falls inside the ramp (gamma=0.003961 > 0), leaking OOD phase excursion (rho=1.011882 > 1) and tripping ood_phase_extrapolated=true.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 0.2,
+        "beta": 32.0,
+        "min_phase_sep": 0.08,
+        "position_stride": 1,
+        "methods": [
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 1,
+            "base_theta": 0.1,
+            "base_lambda": 62.83185307179586,
+            "train_rotations": 32.594932345220165,
+            "train_max_phase_rad": 204.70000000000002,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 2,
+            "base_theta": 0.01,
+            "base_lambda": 628.3185307179587,
+            "train_rotations": 3.2594932345220164,
+            "train_max_phase_rad": 20.47,
+            "unseen_base_wavelength": false
+          },
+          {
+            "pair_index": 3,
+            "base_theta": 0.001,
+            "base_lambda": 6283.185307179586,
+            "train_rotations": 0.3259493234522017,
+            "train_max_phase_rad": 2.047,
+            "unseen_base_wavelength": true
+          }
+        ],
+        "methods": {
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 4,
+              "unseen_base_wavelength_pairs": [
+                3
+              ],
+              "ood_phase_extrapolated_pairs": [
+                3
+              ],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                2,
+                3
+              ],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 0.00025297050291160856,
+              "max_compression_ratio": 3.953030050896543,
+              "max_ood_phase_excursion_ratio": 1.0118820116464342
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 1,
+                "effective_theta": 0.1,
+                "effective_lambda": 62.83185307179586,
+                "ext_rotations": 130.37972938088066,
+                "delta_phi": 0.1,
+                "folded_alias_rad": 0.10000000000000009,
+                "adj_cosine": 0.9950041652780258,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 819.1,
+                "ext_full_wraps": 130,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              },
+              {
+                "pair_index": 2,
+                "effective_theta": 0.003221578593047646,
+                "effective_lambda": 1950.3436361102802,
+                "ext_rotations": 4.200285451407903,
+                "delta_phi": 0.003221578593047646,
+                "folded_alias_rad": 0.0032215785930476137,
+                "adj_cosine": 0.9999948107201725,
+                "compression_ratio": 3.104068304147719,
+                "phase_excursion_ratio": 1.2886314372190584,
+                "ext_max_phase_rad": 26.387950255653266,
+                "ext_full_wraps": 4,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.09621047907301938,
+                "yarn_band": "mid_freq_ramp"
+              },
+              {
+                "pair_index": 3,
+                "effective_theta": 0.00025297050291160856,
+                "effective_lambda": 24837.62033463253,
+                "ext_rotations": 0.32982225710960805,
+                "delta_phi": 0.00025297050291160856,
+                "folded_alias_rad": 0.00025297050291150924,
+                "adj_cosine": 0.9999999680029625,
+                "compression_ratio": 3.953030050896543,
+                "phase_excursion_ratio": 1.0118820116464342,
+                "ext_max_phase_rad": 2.072081389348986,
+                "ext_full_wraps": 0,
+                "ood_phase_extrapolated": true,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": true,
+                "yarn_gamma": 0.003960670548811373,
+                "yarn_band": "mid_freq_ramp"
+              }
+            ],
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063
+          }
+        }
+      }
+    },
+    {
+      "fixture_id": "F-08_d2_non_ntk_valid",
+      "description": "Minimal head dimension d=2 is valid for unscaled, linear_pi, and yarn (single pair i=0 with theta=1.0, lambda=2*pi), whereas ntk_aware rejects d=2 due to d-2=0 singularity.",
+      "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+      "input": {
+        "d": 2,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 32.0,
+        "min_phase_sep": 0.3,
+        "position_stride": 1,
+        "methods": [
+          "unscaled",
+          "linear_pi",
+          "yarn"
+        ]
+      },
+      "hand_derived_expectations": {
+        "base_spectrum": [
+          {
+            "pair_index": 0,
+            "base_theta": 1.0,
+            "base_lambda": 6.283185307179586,
+            "train_rotations": 325.94932345220167,
+            "train_max_phase_rad": 2047.0,
+            "unseen_base_wavelength": false
+          }
+        ],
+        "methods": {
+          "unscaled": {
+            "method": "unscaled",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 1,
+              "unseen_base_wavelength_pairs": [],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 1.0,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false
+              }
+            ]
+          },
+          "linear_pi": {
+            "method": "linear_pi",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 1,
+              "unseen_base_wavelength_pairs": [],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [
+                0
+              ],
+              "compression_induced_collapse_pairs": [
+                0
+              ],
+              "all_pairs_collapsed": true,
+              "max_delta_phi": 0.25,
+              "min_delta_phi": 0.25,
+              "max_compression_ratio": 4.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 0.25,
+                "effective_lambda": 25.132741228718345,
+                "ext_rotations": 325.94932345220167,
+                "delta_phi": 0.25,
+                "folded_alias_rad": 0.25,
+                "adj_cosine": 0.9689124217106447,
+                "compression_ratio": 4.0,
+                "phase_excursion_ratio": 1.0,
+                "ext_max_phase_rad": 2047.75,
+                "ext_full_wraps": 325,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": true,
+                "compression_induced_collapse": true,
+                "inherently_sub_threshold": false
+              }
+            ]
+          },
+          "yarn": {
+            "method": "yarn",
+            "extension_factor": 4.0,
+            "summary": {
+              "pair_count": 1,
+              "unseen_base_wavelength_pairs": [],
+              "ood_phase_extrapolated_pairs": [],
+              "nyquist_aliased_pairs": [],
+              "below_min_phase_sep_pairs": [],
+              "compression_induced_collapse_pairs": [],
+              "all_pairs_collapsed": false,
+              "max_delta_phi": 1.0,
+              "min_delta_phi": 1.0,
+              "max_compression_ratio": 1.0,
+              "max_ood_phase_excursion_ratio": 1.0
+            },
+            "pairs": [
+              {
+                "pair_index": 0,
+                "effective_theta": 1.0,
+                "effective_lambda": 6.283185307179586,
+                "ext_rotations": 1303.7972938088067,
+                "delta_phi": 1.0,
+                "folded_alias_rad": 1.0,
+                "adj_cosine": 0.5403023058681398,
+                "compression_ratio": 1.0,
+                "phase_excursion_ratio": 4.0,
+                "ext_max_phase_rad": 8191.0,
+                "ext_full_wraps": 1303,
+                "ood_phase_extrapolated": false,
+                "nyquist_aliased": false,
+                "below_min_phase_sep": false,
+                "compression_induced_collapse": false,
+                "inherently_sub_threshold": false,
+                "yarn_gamma": 1.0,
+                "yarn_band": "high_freq_unscaled"
+              }
+            ],
+            "yarn_mscale": 1.138629436111989,
+            "yarn_mscale_sq": 1.2964769927807063
+          }
+        }
+      }
+    }
+  ],
+  "attention_sink_fixtures": {
+    "fixture_id": "F-09_sink_canonical_rows",
+    "expectation_provenance": "hand_derived_closed_form_verified_against_400_digit_decimal_oracle",
+    "rows": [
+      {
+        "row_id": "S-01_sink_pos0_concentrated",
+        "input": {
+          "logits": [
+            6.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 8,
+          "max_logit": 6.0,
+          "s_rest": 0.017351265236664512,
+          "log_sum_exp": 6.017202450978179,
+          "probabilities": [
+            0.9829446663806644,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.9829446663806644,
+          "tail_mass": 0.017055333619335616,
+          "pos0_mass": 0.9829446663806644,
+          "entropy_nats": 0.119534452694193,
+          "max_entropy_nats": 2.0794415416798357,
+          "normalized_entropy": 0.05748392070576288,
+          "effective_support": 1.1269720706224755,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      },
+      {
+        "row_id": "S-02_uniform_diffuse_8",
+        "input": {
+          "logits": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 8,
+          "max_logit": 1.0,
+          "s_rest": 7.0,
+          "log_sum_exp": 3.0794415416798357,
+          "probabilities": [
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003,
+            0.12500000000000003
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.12500000000000003,
+          "tail_mass": 0.875,
+          "pos0_mass": 0.12500000000000003,
+          "entropy_nats": 2.079441541679836,
+          "max_entropy_nats": 2.0794415416798357,
+          "normalized_entropy": 1.0000000000000002,
+          "effective_support": 8.000000000000002,
+          "top1_sink_flag": false,
+          "pos0_sink_flag": false
+        }
+      },
+      {
+        "row_id": "S-03_lse_shift_pos1000",
+        "input": {
+          "logits": [
+            1006.0,
+            1000.0,
+            1000.0,
+            1000.0,
+            1000.0,
+            1000.0,
+            1000.0,
+            1000.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 8,
+          "max_logit": 1006.0,
+          "s_rest": 0.017351265236664512,
+          "log_sum_exp": 1006.0172024509782,
+          "probabilities": [
+            0.9829446663806644,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659,
+            0.002436476231333659
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.9829446663806644,
+          "tail_mass": 0.017055333619335616,
+          "pos0_mass": 0.9829446663806644,
+          "entropy_nats": 0.119534452694193,
+          "max_entropy_nats": 2.0794415416798357,
+          "normalized_entropy": 0.05748392070576288,
+          "effective_support": 1.1269720706224755,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      },
+      {
+        "row_id": "S-04_lse_shift_neg1000",
+        "input": {
+          "logits": [
+            -1000.0,
+            -1006.0,
+            -1006.0,
+            -1006.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 4,
+          "max_logit": -1000.0,
+          "s_rest": 0.0074362565299990755,
+          "log_sum_exp": -999.9925912561157,
+          "probabilities": [
+            0.9926186332070156,
+            0.0024604555976614753,
+            0.0024604555976614753,
+            0.0024604555976614753
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.9926186332070156,
+          "tail_mass": 0.007381366792984427,
+          "pos0_mass": 0.9926186332070156,
+          "entropy_nats": 0.051696944642188415,
+          "max_entropy_nats": 1.3862943611198906,
+          "normalized_entropy": 0.037291462832198245,
+          "effective_support": 1.0530565597182784,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      },
+      {
+        "row_id": "S-05_non_pos0_spike",
+        "input": {
+          "logits": [
+            0.0,
+            0.0,
+            5.0,
+            0.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 4,
+          "max_logit": 5.0,
+          "s_rest": 0.0202138409972564,
+          "log_sum_exp": 5.020012253359627,
+          "probabilities": [
+            0.006604445782169689,
+            0.006604445782169689,
+            0.980186662653491,
+            0.006604445782169689
+          ],
+          "top1_index": 2,
+          "top1_mass": 0.980186662653491,
+          "tail_mass": 0.019813337346509065,
+          "pos0_mass": 0.006604445782169689,
+          "entropy_nats": 0.11907894009217232,
+          "max_entropy_nats": 1.3862943611198906,
+          "normalized_entropy": 0.08589729817264549,
+          "effective_support": 1.1264588375431237,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": false
+        }
+      },
+      {
+        "row_id": "S-06_tied_max_lowest_index",
+        "input": {
+          "logits": [
+            4.0,
+            4.0,
+            0.0,
+            0.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 4,
+          "max_logit": 4.0,
+          "s_rest": 1.0366312777774684,
+          "log_sum_exp": 4.711297108477755,
+          "probabilities": [
+            0.4910068950189542,
+            0.4910068950189542,
+            0.008993104981045781,
+            0.008993104981045781
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.4910068950189542,
+          "tail_mass": 0.5089931049810458,
+          "pos0_mass": 0.4910068950189542,
+          "entropy_nats": 0.7832419483261214,
+          "max_entropy_nats": 1.3862943611198906,
+          "normalized_entropy": 0.5649896373331526,
+          "effective_support": 2.1885559621427815,
+          "top1_sink_flag": false,
+          "pos0_sink_flag": false
+        }
+      },
+      {
+        "row_id": "S-07_high_gap_ln1p_precision",
+        "input": {
+          "logits": [
+            50.0,
+            0.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 2,
+          "max_logit": 50.0,
+          "s_rest": 1.9287498479639178e-22,
+          "log_sum_exp": 50.0,
+          "probabilities": [
+            1.0,
+            1.9287498479639178e-22
+          ],
+          "top1_index": 0,
+          "top1_mass": 1.0,
+          "tail_mass": 1.9287498479639178e-22,
+          "pos0_mass": 1.0,
+          "entropy_nats": 9.83662422461598e-21,
+          "max_entropy_nats": 0.6931471805599453,
+          "normalized_entropy": 1.419124898794172e-20,
+          "effective_support": 1.0,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      },
+      {
+        "row_id": "S-08_subnormal_exp_flush",
+        "input": {
+          "logits": [
+            710.0,
+            0.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 2,
+          "max_logit": 710.0,
+          "s_rest": 0.0,
+          "log_sum_exp": 710.0,
+          "probabilities": [
+            1.0,
+            0.0
+          ],
+          "top1_index": 0,
+          "top1_mass": 1.0,
+          "tail_mass": 0.0,
+          "pos0_mass": 1.0,
+          "entropy_nats": 0.0,
+          "max_entropy_nats": 0.6931471805599453,
+          "normalized_entropy": 0.0,
+          "effective_support": 1.0,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      },
+      {
+        "row_id": "S-09_single_token_trivial",
+        "input": {
+          "logits": [
+            42.0
+          ],
+          "logit_scale": 1.0,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 1,
+          "max_logit": 42.0,
+          "s_rest": 0.0,
+          "log_sum_exp": 42.0,
+          "probabilities": [
+            1.0
+          ],
+          "top1_index": 0,
+          "top1_mass": 1.0,
+          "tail_mass": 0.0,
+          "pos0_mass": 1.0,
+          "entropy_nats": 0.0,
+          "max_entropy_nats": 0.0,
+          "normalized_entropy": 0.0,
+          "effective_support": 1.0,
+          "top1_sink_flag": false,
+          "pos0_sink_flag": false
+        }
+      },
+      {
+        "row_id": "S-10_yarn_mscale_sq_scaled",
+        "input": {
+          "logits": [
+            4.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "logit_scale": 1.2964769927807063,
+          "sink_mass_threshold": 0.5,
+          "sink_norm_entropy_threshold": 0.5
+        },
+        "hand_derived_expectations": {
+          "row_len": 4,
+          "max_logit": 5.185907971122825,
+          "s_rest": 0.016784563026599766,
+          "log_sum_exp": 5.2025532299834945,
+          "probabilities": [
+            0.983492508013066,
+            0.0055024973289779944,
+            0.0055024973289779944,
+            0.0055024973289779944
+          ],
+          "top1_index": 0,
+          "top1_mass": 0.983492508013066,
+          "tail_mass": 0.016507491986933985,
+          "pos0_mass": 0.983492508013066,
+          "entropy_nats": 0.10225159313895646,
+          "max_entropy_nats": 1.3862943611198906,
+          "normalized_entropy": 0.07375893317228423,
+          "effective_support": 1.107662116862746,
+          "top1_sink_flag": true,
+          "pos0_sink_flag": true
+        }
+      }
+    ]
+  },
+  "negative_validation_fixtures": [
+    {
+      "case_id": "N-01_odd_head_dim",
+      "input": {
+        "d": 7,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_HEAD_DIM_ODD"
+    },
+    {
+      "case_id": "N-02_head_dim_zero",
+      "input": {
+        "d": 0,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "HEAD_DIM_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-03_head_dim_over_cap",
+      "input": {
+        "d": 4098,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "HEAD_DIM_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-04_ntk_head_dim_2",
+      "input": {
+        "d": 2,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "methods": [
+          "ntk_aware"
+        ]
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "NTK_REQUIRES_HEAD_DIM_AT_LEAST_4"
+    },
+    {
+      "case_id": "N-05_base_le_one",
+      "input": {
+        "d": 8,
+        "base": 1.0,
+        "l_train": 2048,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "BASE_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-06_base_over_cap",
+      "input": {
+        "d": 8,
+        "base": 10000000000000.0,
+        "l_train": 2048,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "BASE_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-07_context_contraction",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 8192,
+        "l_ext": 2048
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "CONTEXT_CONTRACTION_UNSUPPORTED"
+    },
+    {
+      "case_id": "N-08_extension_factor_over_cap",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 4194304
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "EXTENSION_FACTOR_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-09_l_train_too_small",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 1,
+        "l_ext": 8192
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "CONTEXT_LEN_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-10_l_ext_over_cap",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 1048576,
+        "l_ext": 67108865
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "CONTEXT_LEN_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-11_yarn_alpha_ge_beta",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 32.0,
+        "beta": 1.0
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_YARN_RAMP_BOUNDS"
+    },
+    {
+      "case_id": "N-12_yarn_ramp_width_too_small",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "alpha": 1.0,
+        "beta": 1.0000000001
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_YARN_RAMP_BOUNDS"
+    },
+    {
+      "case_id": "N-13_position_stride_over_cap",
+      "input": {
+        "d": 8,
+        "base": 10000.0,
+        "l_train": 2048,
+        "l_ext": 8192,
+        "position_stride": 65
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "STRIDE_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-14_non_finite_nan_token",
+      "raw_json": "{\"d\": 8, \"base\": NaN, \"l_train\": 2048, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_SYNTAX_OR_NON_FINITE"
+    },
+    {
+      "case_id": "N-15_json_overflow_to_inf",
+      "raw_json": "{\"d\": 8, \"base\": 1e400, \"l_train\": 2048, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "NON_FINITE_FLOAT_REJECTED"
+    },
+    {
+      "case_id": "N-16_subnormal_float_literal",
+      "raw_json": "{\"rows\": [{\"row_id\": \"sub\", \"logits\": [1e-310, 0.0]}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SUBNORMAL_FLOAT_REJECTED"
+    },
+    {
+      "case_id": "N-17_nonzero_underflow_to_zero",
+      "raw_json": "{\"rows\": [{\"row_id\": \"uf\", \"logits\": [1e-400, 0.0]}]}",
+      "expected_exit_code": 2,
+      "expected_error_code": "SUBNORMAL_FLOAT_REJECTED"
+    },
+    {
+      "case_id": "N-18_logit_magnitude_over_cap",
+      "input": {
+        "rows": [
+          {
+            "row_id": "huge",
+            "logits": [
+              1000001.0,
+              0.0
+            ]
+          }
+        ]
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "LOGIT_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-19_empty_logit_row",
+      "input": {
+        "rows": [
+          {
+            "row_id": "empty",
+            "logits": []
+          }
+        ]
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "LOGIT_ROW_LEN_OUT_OF_RANGE"
+    },
+    {
+      "case_id": "N-20_duplicate_json_key",
+      "raw_json": "{\"d\": 8, \"d\": 16, \"base\": 10000.0, \"l_train\": 2048, \"l_ext\": 8192}",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_DUPLICATE_KEY"
+    },
+    {
+      "case_id": "N-21_json_depth_over_cap",
+      "raw_json": "[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]",
+      "expected_exit_code": 2,
+      "expected_error_code": "JSON_DEPTH_EXCEEDED"
+    },
+    {
+      "case_id": "N-22_invalid_row_id_control_char",
+      "input": {
+        "rows": [
+          {
+            "row_id": "bad\u001b[31mid",
+            "logits": [
+              1.0,
+              0.0
+            ]
+          }
+        ]
+      },
+      "expected_exit_code": 2,
+      "expected_error_code": "INVALID_IDENTIFIER"
+    }
+  ],
+  "red_green_discriminators": [
+    {
+      "discriminator_id": "D-01_yarn_high_freq_pi_leak",
+      "target_fixture": "F-01_d8_primary_4way",
+      "injected_fault": "Apply Linear PI factor (1/s) to YaRN untouched high-frequency band (gamma == 1.0) instead of preserving unscaled theta_i.",
+      "expected_green": {
+        "yarn_pair_0_effective_theta": 1.0,
+        "yarn_pair_1_effective_theta": 0.1,
+        "yarn_compression_induced_collapse_pairs": []
+      },
+      "expected_red_mutant": {
+        "yarn_pair_0_effective_theta": 0.25,
+        "yarn_pair_1_effective_theta": 0.025,
+        "yarn_compression_induced_collapse_pairs": [
+          1
+        ]
+      },
+      "failing_assertions": [
+        "effective_theta[0] == 1.0",
+        "effective_theta[1] == 0.1",
+        "compression_induced_collapse_pairs == []"
+      ]
+    },
+    {
+      "discriminator_id": "D-02_yarn_inverted_ramp",
+      "target_fixture": "F-01_d8_primary_4way",
+      "injected_fault": "Swap gamma and (1 - gamma) in YaRN frequency blend: gamma*(theta/s) + (1-gamma)*theta.",
+      "expected_green": {
+        "yarn_pair_0_effective_theta": 1.0,
+        "yarn_pair_3_effective_theta": 0.00025,
+        "yarn_ood_phase_extrapolated_pairs": []
+      },
+      "expected_red_mutant": {
+        "yarn_pair_0_effective_theta": 0.25,
+        "yarn_pair_3_effective_theta": 0.001,
+        "yarn_ood_phase_extrapolated_pairs": [
+          3
+        ]
+      },
+      "failing_assertions": [
+        "effective_theta[0] == 1.0",
+        "effective_theta[3] == 0.00025",
+        "ood_phase_extrapolated_pairs == []"
+      ]
+    },
+    {
+      "discriminator_id": "D-03_ntk_wrong_exponent",
+      "target_fixture": "F-01_d8_primary_4way",
+      "injected_fault": "Compute NTK base as base * s (exponent 1.0) instead of base * s^(d / (d - 2)).",
+      "expected_green": {
+        "ntk_scaled_base": 63496.04207872797,
+        "ntk_pair_3_effective_theta": 0.00025,
+        "ntk_ood_phase_extrapolated_pairs": []
+      },
+      "expected_red_mutant": {
+        "ntk_scaled_base": 40000.0,
+        "ntk_pair_3_effective_theta": 0.00035355339059327376,
+        "ntk_ood_phase_extrapolated_pairs": [
+          3
+        ]
+      },
+      "failing_assertions": [
+        "ntk_scaled_base == 63496.04207872798",
+        "effective_theta[3] == 0.00025",
+        "ood_phase_extrapolated_pairs == []"
+      ]
+    },
+    {
+      "discriminator_id": "D-04_softmax_missing_lse_shift",
+      "target_fixture": "S-03_lse_shift_pos1000",
+      "injected_fault": "Compute naive exp(z_j) / sum(exp(z_k)) without subtracting max(z).",
+      "expected_green": {
+        "top1_mass": 0.9829446663806644,
+        "entropy_nats": 0.119534452694193,
+        "all_outputs_finite": true
+      },
+      "expected_red_mutant": {
+        "top1_mass": "NaN (inf / inf)",
+        "entropy_nats": "NaN",
+        "all_outputs_finite": false
+      },
+      "failing_assertions": [
+        "is_finite() guard",
+        "shift invariance vs S-01_sink_pos0_concentrated"
+      ]
+    },
+    {
+      "discriminator_id": "D-05_softmax_ln_instead_of_ln1p",
+      "target_fixture": "S-07_high_gap_ln1p_precision",
+      "injected_fault": "Compute ln(1.0 + S_rest) instead of S_rest.ln_1p() in log-sum-exp.",
+      "expected_green": {
+        "entropy_nats": 9.83662422461598e-21,
+        "oracle_rel_err_bound": 1e-12
+      },
+      "expected_red_mutant": {
+        "entropy_nats": 9.643749239819589e-21,
+        "mutant_rel_err_vs_oracle": 0.0196078431372549
+      },
+      "failing_assertions": [
+        "entropy_nats relative error <= 1e-12 (mutant errs by 1.96%)"
+      ]
+    },
+    {
+      "discriminator_id": "D-06_subnormal_acceptance_bypass",
+      "target_fixture": "N-16_subnormal_float_literal",
+      "injected_fault": "Check only is_finite() on parsed inputs and omit !is_subnormal().",
+      "expected_green": {
+        "exit_code": 2,
+        "error_code": "SUBNORMAL_FLOAT_REJECTED"
+      },
+      "expected_red_mutant": {
+        "exit_code": 0,
+        "error_code": null
+      },
+      "failing_assertions": [
+        "exit_code == 2",
+        "error_code == SUBNORMAL_FLOAT_REJECTED"
+      ]
+    },
+    {
+      "discriminator_id": "D-07_discrete_endpoint_ood_false_positive",
+      "target_fixture": "F-01_d8_primary_4way",
+      "injected_fault": "Flag OOD using (L_ext - 1)*theta_eff > (L_train - 1)*theta_u instead of window phase budget ratio rho_i = (L_ext*theta_eff)/(L_train*theta_u) > 1 + 1e-12.",
+      "expected_green": {
+        "linear_pi_ood_phase_extrapolated_pairs": [],
+        "yarn_ood_phase_extrapolated_pairs": []
+      },
+      "expected_red_mutant": {
+        "linear_pi_ood_phase_extrapolated_pairs": [
+          3
+        ],
+        "yarn_ood_phase_extrapolated_pairs": [
+          3
+        ]
+      },
+      "failing_assertions": [
+        "linear_pi ood_phase_extrapolated_pairs == [] (mutant falsely flags i=3 due to 2.04775 > 2.047)"
+      ]
+    },
+    {
+      "discriminator_id": "D-08_ntk_d2_div_zero",
+      "target_fixture": "N-04_ntk_head_dim_2",
+      "injected_fault": "Omit d >= 4 guard for NTK-aware scaling, allowing exponent d / (d - 2) = 2 / 0 = +inf.",
+      "expected_green": {
+        "exit_code": 2,
+        "error_code": "NTK_REQUIRES_HEAD_DIM_AT_LEAST_4"
+      },
+      "expected_red_mutant": {
+        "exit_code": 0,
+        "ntk_scaled_base": "Infinity"
+      },
+      "failing_assertions": [
+        "exit_code == 2",
+        "error_code == NTK_REQUIRES_HEAD_DIM_AT_LEAST_4"
+      ]
+    }
+  ]
+}
