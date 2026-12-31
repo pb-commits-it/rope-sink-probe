@@ -199,7 +199,14 @@ pub fn compute_rope_kernel(thetas: &[f64], lag: u64) -> Result<f64, ProbeError> 
     let mut sum = 0.0_f64;
     for &theta in thetas {
         let arg = finalize_output_f64(lag_f * theta)?;
-        sum += arg.cos();
+        #[cfg(feature = "mutant-spectral-kernel")]
+        {
+            sum += arg.sin();
+        }
+        #[cfg(not(feature = "mutant-spectral-kernel"))]
+        {
+            sum += arg.cos();
+        }
     }
     finalize_output_f64((sum / p).clamp(-1.0, 1.0))
 }

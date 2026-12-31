@@ -408,3 +408,179 @@ fn d08_ntk_d2_div_zero() {
         "NTK_REQUIRES_HEAD_DIM_AT_LEAST_4"
     );
 }
+
+#[test]
+fn v02_mutant_llama3_band_swap() {
+    // d=8, base=10000, L_train=2048, L_ext=8192 populates all 3 Llama-3 bands at s=4.
+    // High-freq pair 0 must stay unscaled (theta=1.0), low-freq pair 3 must scale by 1/4.
+    let out = run_cli(
+        &[
+            "rope",
+            "--d",
+            "8",
+            "--base",
+            "10000",
+            "--l-train",
+            "2048",
+            "--l-ext",
+            "8192",
+            "--methods",
+            "llama3_smooth",
+        ],
+        None,
+    );
+    assert_eq!(out.code, 0, "llama3_smooth failed: {}", out.stderr);
+    let doc = parse_strict_output_json(&out.stdout);
+    let base = doc.req("base_spectrum").as_arr();
+    let pairs = doc
+        .req("methods")
+        .req("llama3_smooth")
+        .req("pairs")
+        .as_arr();
+    assert_eq!(pairs[0].req("llama3_band").as_str(), "high_freq_unscaled");
+    assert_eq!(pairs[3].req("llama3_band").as_str(), "low_freq_scaled");
+    assert_float_tol(
+        "llama3 pair 0 unscaled",
+        "effective_theta",
+        pairs[0].req("effective_theta").as_f64(),
+        base[0].req("base_theta").as_f64(),
+        FloatTolContext::default(),
+    );
+    assert_float_tol(
+        "llama3 pair 3 scaled",
+        "effective_theta",
+        pairs[3].req("effective_theta").as_f64(),
+        base[3].req("base_theta").as_f64() / 4.0,
+        FloatTolContext::default(),
+    );
+}
+
+#[test]
+fn v02_mutant_dyn_ntk_static_s() {
+    // dynamic_ntk_alpha=2.0 != 1.0 at s=4 > 1 => alpha_dyn = 2*4 - 1 = 7 (mutant uses static s=4).
+    let out = run_cli(
+        &[
+            "rope",
+            "--d",
+            "8",
+            "--base",
+            "10000",
+            "--l-train",
+            "2048",
+            "--l-ext",
+            "8192",
+            "--dynamic-ntk-alpha",
+            "2.0",
+            "--methods",
+            "dynamic_ntk",
+        ],
+        None,
+    );
+    assert_eq!(out.code, 0, "dynamic_ntk failed: {}", out.stderr);
+    let doc = parse_strict_output_json(&out.stdout);
+    let m = doc.req("methods").req("dynamic_ntk");
+    let expected_base = 10_000.0_f64 * 7.0_f64.powf(8.0 / 6.0);
+    assert_float_tol(
+        "dynamic_ntk_scaled_base",
+        "ntk_scaled_base",
+        m.req("dynamic_ntk_scaled_base").as_f64(),
+        expected_base,
+        FloatTolContext::default(),
+    );
+    let expected_theta3 = expected_base.powf(-6.0 / 8.0);
+    assert_float_tol(
+        "dynamic_ntk pair 3",
+        "effective_theta",
+        m.req("pairs").as_arr()[3].req("effective_theta").as_f64(),
+        expected_theta3,
+        FloatTolContext::default(),
+    );
+}
+
+#[test]
+fn v02_mutant_longrope_arithmetic_ramp() {
+    // On d=8, base=10000, L_train=2048, L_ext=8192, alpha=1, beta=32:
+    // pair 2 sits strictly in the mid-band (0 < gamma_2 ~ 0.072887 < 1) where geometric
+    // s^(1-gamma) differs sharply from arithmetic 1 + (1-gamma)*(s-1).
+    let out = run_cli(
+        &[
+            "rope",
+            "--d",
+            "8",
+            "--base",
+            "10000",
+            "--l-train",
+            "2048",
+            "--l-ext",
+            "8192",
+            "--alpha",
+            "1.0",
+            "--beta",
+            "32.0",
+            "--methods",
+            "longrope",
+        ],
+        None,
+    );
+    assert_eq!(out.code, 0, "longrope failed: {}", out.stderr);
+    let doc = parse_strict_output_json(&out.stdout);
+    let base = doc.req("base_spectrum").as_arr();
+    let pairs = doc.req("methods").req("longrope").req("pairs").as_arr();
+
+    let r2 = base[2].req("train_rotations").as_f64();
+    let gamma2 = (r2 - 1.0) / 31.0;
+    assert!(gamma2 > 0.0 && gamma2 < 1.0);
+    let expected_geo_factor = 4.0_f64.powf(1.0 - gamma2);
+    let expected_thetas: Vec<f64> = vec![
+        base[0].req("base_theta").as_f64(),
+        base[1].req("base_theta").as_f64(),
+        base[2].req("base_theta").as_f64() / expected_geo_factor,
+        base[3].req("base_theta").as_f64() / 4.0,
+    ];
+    let actual_thetas: Vec<f64> = pairs
+        .iter()
+        .map(|p| p.req("effective_theta").as_f64())
+        .collect();
+    assert_float_tol(
+        "longrope pair 2 geometric factor",
+        "longrope_factor",
+        pairs[2].req("longrope_factor").as_f64(),
+        expected_geo_factor,
+        FloatTolContext::default(),
+    );
+    for (idx, (&actual, &expected)) in actual_thetas.iter().zip(expected_thetas.iter()).enumerate()
+    {
+        assert_float_tol(
+            &format!("longrope effective_theta[{idx}]"),
+            "effective_theta",
+            actual,
+            expected,
+            FloatTolContext::default(),
+        );
+    }
+}
+
+#[test]
+fn v02_mutant_spectral_kernel_sin() {
+    let payload = r#"{"d":8,"base":10000.0,"l_train":2048,"l_ext":8192,"lag_samples":64,"methods":["unscaled"]}"#;
+    let out = run_cli(&["spectral", "--input", "-"], Some(payload.as_bytes()));
+    assert_eq!(out.code, 0, "spectral failed: {}", out.stderr);
+    let doc = parse_strict_output_json(&out.stdout);
+    let curve = doc
+        .req("spectral_methods")
+        .req("unscaled")
+        .req("sampled_curve")
+        .as_arr();
+    assert_eq!(curve[0].req("lag").as_u64(), 1);
+    let expected_k1 = (1.0_f64.cos() + 0.1_f64.cos() + 0.01_f64.cos() + 0.001_f64.cos()) / 4.0;
+    assert_float_tol(
+        "spectral K(1) cosine kernel",
+        "adj_cosine",
+        curve[0].req("kernel_value").as_f64(),
+        expected_k1,
+        FloatTolContext {
+            delta_phi: 1.0,
+            ..FloatTolContext::default()
+        },
+    );
+}

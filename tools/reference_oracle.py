@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """Independent 400-digit stdlib-only Python Decimal reference oracle for rope-sink-probe.
 
-Computes exact RoPE scaling spectra (unscaled, linear_pi, ntk_aware, yarn) and
-synthetic attention-sink softmax diagnostics in 400-digit arbitrary-precision
-Decimal arithmetic (Machin-series pi, range-reduced Taylor cos), completely
-independent of IEEE-754 binary64 libm.
+Computes exact RoPE scaling spectra (unscaled, linear_pi, ntk_aware, yarn,
+llama3_smooth, dynamic_ntk, longrope), positional collision kernels with
+cancellation-free spectral rank, and causal coupled attention-sink softmax
+diagnostics in 400-digit arbitrary-precision Decimal arithmetic (Machin-series pi,
+range-reduced Taylor cos/sin), independent of IEEE-754 binary64 libm.
 
 Numerical conventions:
   - Subnormal flush: Sink rows consume exact binary64-rounded scaled logits fl(scale * z_j)
                      with subnormal flushing (< 2^-1022 -> 0.0) mirrored on intermediates/outputs.
   - Comparator:      Per-field comparator with relative tolerance 1e-12, exact equality at 0.0,
-                     and conditioned absolute floors only on adj_cosine, folded_alias_rad,
-                     yarn_gamma, and log_sum_exp.
-  - Entropy bounds:  Entropy/normalized_entropy/effective_support clamped to exact math bounds.
+                     and conditioned absolute floors on adj_cosine, folded_alias_rad,
+                     yarn_gamma, llama3_smooth_factor, log_sum_exp, and kernel-derived fields.
+  - Entropy bounds:  Entropy/normalized_entropy/effective_support and HHI/Renyi-2 clamped to
+                     exact mathematical bounds.
   - Guard bands:     Discrete predicates carry guard-band flags (~1e-12 relative margin, 1e-13
-                     around 1 + 1e-12 for OOD rho) so boundary ties do not cause false splits.
+                     around 1 + 1e-12 for OOD rho, and kernel-floor guards for spectral counts).
   - Folded alias:    Exact folded_alias_rad (delta when delta <= pi, else folded into [0, pi]).
 """
 
@@ -35,6 +37,7 @@ F64_EPS = 2.0 ** (-52)
 GUARD_REL = Decimal("1e-12")
 OOD_THRESHOLD = Decimal("1") + Decimal("1e-12")
 OOD_GUARD_ABS = Decimal("1e-13")
+MAX_SPECTRAL_TRIG_EVALS_PER_CONFIG = 50_000
 
 
 def _compute_pi(ctx: decimal.Context) -> Decimal:
@@ -73,7 +76,6 @@ def _dec_cos(x: Decimal, pi: Decimal, two_pi: Decimal, ctx: decimal.Context) -> 
         r = ctx.subtract(r, two_pi)
     if r < -pi:
         r = ctx.add(r, two_pi)
-    # Halve until |r| <= 1/256 so Taylor series converges to 420 digits in ~40 terms.
     halvings = 0
     limit = Decimal("0.004")
     half = Decimal("0.5")
@@ -95,12 +97,71 @@ def _dec_cos(x: Decimal, pi: Decimal, two_pi: Decimal, ctx: decimal.Context) -> 
             break
         total = new_total
         k += 1
-    # Double back: cos(2u) = 2*cos^2(u) - 1
     two = Decimal(2)
     one = Decimal(1)
     for _ in range(halvings):
         total = ctx.subtract(ctx.multiply(two, ctx.multiply(total, total)), one)
     return total
+
+
+def _dec_sin(x: Decimal, pi: Decimal, two_pi: Decimal, ctx: decimal.Context) -> Decimal:
+    """High-precision sin(x) via range reduction to [-pi, pi], halving, Taylor series, and doubling."""
+    r = x % two_pi
+    if r > pi:
+        r = ctx.subtract(r, two_pi)
+    if r < -pi:
+        r = ctx.add(r, two_pi)
+    halvings = 0
+    limit = Decimal("0.004")
+    half = Decimal("0.5")
+    while abs(r) > limit:
+        r = ctx.multiply(r, half)
+        halvings += 1
+    r2 = ctx.multiply(r, r)
+
+    # sin(r) Taylor series
+    s_term = r
+    s_total = s_term
+    k = 1
+    while True:
+        denom = Decimal((2 * k) * (2 * k + 1))
+        s_term = ctx.divide(ctx.multiply(s_term, r2), denom)
+        if k & 1:
+            new_s = ctx.subtract(s_total, s_term)
+        else:
+            new_s = ctx.add(s_total, s_term)
+        if new_s == s_total:
+            break
+        s_total = new_s
+        k += 1
+
+    if halvings == 0:
+        return s_total
+
+    # cos(r) Taylor series for doubling identities
+    c_term = Decimal(1)
+    c_total = c_term
+    k = 1
+    while True:
+        denom = Decimal((2 * k - 1) * (2 * k))
+        c_term = ctx.divide(ctx.multiply(c_term, r2), denom)
+        if k & 1:
+            new_c = ctx.subtract(c_total, c_term)
+        else:
+            new_c = ctx.add(c_total, c_term)
+        if new_c == c_total:
+            break
+        c_total = new_c
+        k += 1
+
+    two = Decimal(2)
+    one = Decimal(1)
+    for _ in range(halvings):
+        next_s = ctx.multiply(two, ctx.multiply(s_total, c_total))
+        next_c = ctx.subtract(ctx.multiply(two, ctx.multiply(c_total, c_total)), one)
+        s_total = next_s
+        c_total = next_c
+    return s_total
 
 
 def _flush_subnormal_dec(x: Decimal) -> Decimal:
@@ -128,11 +189,56 @@ def _rel_margin_guarded(val: Decimal, threshold: Decimal, ctx: decimal.Context) 
     return ctx.divide(abs(ctx.subtract(val, threshold)), scale) <= GUARD_REL
 
 
+def build_lag_grid(l_train: int, l_ext: int, lag_samples: int) -> list[int]:
+    """Pure integer-only deterministic lag grid matching Rust bit-for-bit."""
+    max_lag = l_ext - 1
+    if max_lag <= lag_samples:
+        return list(range(1, max_lag + 1))
+
+    grid_set: set[int] = {1, l_train - 1, max_lag}
+    if l_train <= max_lag:
+        grid_set.add(l_train)
+
+    dense_end = min(64, lag_samples // 2, max_lag)
+    for lag in range(1, dense_end + 1):
+        grid_set.add(lag)
+
+    k_min = dense_end.bit_length() - 1
+    k_max = max_lag.bit_length() - 1
+    octaves: list[tuple[int, int]] = []
+    for k in range(k_min, k_max + 1):
+        lo = max(dense_end, 1 << k)
+        hi = min(max_lag, (1 << (k + 1)) - 1)
+        if hi > lo:
+            octaves.append((lo, hi))
+
+    remaining = max(0, lag_samples - len(grid_set))
+    m = len(octaves)
+    if m > 0 and remaining > 0:
+        for idx, (lo, hi) in enumerate(octaves):
+            q = remaining // m + (1 if idx < remaining % m else 0)
+            if q > 0:
+                span = hi - lo
+                for t in range(1, q + 1):
+                    grid_set.add(lo + (t * span) // q)
+
+    return sorted(grid_set)
+
+
 class DecimalOracle:
     def __init__(self) -> None:
         self.ctx = decimal.Context(prec=WORK_PREC)
         self.pi = _compute_pi(self.ctx)
         self.two_pi = self.ctx.multiply(Decimal(2), self.pi)
+        self.trig_eval_count = 0
+
+    def _cos(self, x: Decimal) -> Decimal:
+        self.trig_eval_count += 1
+        return _dec_cos(x, self.pi, self.two_pi, self.ctx)
+
+    def _sin(self, x: Decimal) -> Decimal:
+        self.trig_eval_count += 1
+        return _dec_sin(x, self.pi, self.two_pi, self.ctx)
 
     def _pow(self, base: Decimal, exp: Decimal) -> Decimal:
         if exp == 0:
@@ -152,6 +258,16 @@ class DecimalOracle:
         methods = list(
             spec.get("methods", ["unscaled", "linear_pi", "ntk_aware", "yarn"])
         )
+        llama3_low = Decimal(float(spec.get("llama3_low_freq_factor", 1.0)))
+        llama3_high = Decimal(float(spec.get("llama3_high_freq_factor", 4.0)))
+        llama3_factor_raw = spec.get("llama3_factor", None)
+        dyn_ntk_alpha = Decimal(float(spec.get("dynamic_ntk_alpha", 2.0)))
+        longrope_factors_raw = spec.get("longrope_factors", None)
+        longrope_factors_dec: list[Decimal] | None = (
+            [Decimal(float(x)) for x in longrope_factors_raw]
+            if longrope_factors_raw is not None
+            else None
+        )
 
         d_dec = Decimal(d)
         l_train_dec = Decimal(l_train)
@@ -162,7 +278,6 @@ class DecimalOracle:
         s = ctx.divide(l_ext_dec, l_train_dec)
         pair_count = d // 2
 
-        # Precompute step ratio base^(-2/d) so even d=4096 runs in milliseconds at 420 digits.
         ln_base = ctx.ln(base)
         base_step = ctx.exp(ctx.divide(ctx.multiply(Decimal(-2), ln_base), d_dec))
 
@@ -201,7 +316,6 @@ class DecimalOracle:
                 "guarded": {"unseen_base_wavelength": u_guard},
             })
 
-        # Precompute NTK base & step if requested
         ntk_scaled_base_dec: Decimal | None = None
         ntk_step_dec: Decimal | None = None
         if "ntk_aware" in methods:
@@ -210,7 +324,18 @@ class DecimalOracle:
             ln_ntk = ctx.ln(ntk_scaled_base_dec)
             ntk_step_dec = ctx.exp(ctx.divide(ctx.multiply(Decimal(-2), ln_ntk), d_dec))
 
-        # Precompute YaRN mscale if requested
+        dyn_ntk_scaled_base_dec: Decimal | None = None
+        dyn_ntk_step_dec: Decimal | None = None
+        if "dynamic_ntk" in methods:
+            alpha_dyn = ctx.subtract(
+                ctx.multiply(dyn_ntk_alpha, s),
+                ctx.subtract(dyn_ntk_alpha, Decimal(1)),
+            )
+            ntk_exp = ctx.divide(d_dec, Decimal(d - 2))
+            dyn_ntk_scaled_base_dec = ctx.multiply(base, self._pow(alpha_dyn, ntk_exp))
+            ln_dyn = ctx.ln(dyn_ntk_scaled_base_dec)
+            dyn_ntk_step_dec = ctx.exp(ctx.divide(ctx.multiply(Decimal(-2), ln_dyn), d_dec))
+
         yarn_mscale_dec: Decimal | None = None
         yarn_mscale_sq_dec: Decimal | None = None
         if "yarn" in methods:
@@ -219,6 +344,20 @@ class DecimalOracle:
                 Decimal(1),
             )
             yarn_mscale_sq_dec = ctx.multiply(yarn_mscale_dec, yarn_mscale_dec)
+
+        llama3_eff_factor_dec = (
+            Decimal(float(llama3_factor_raw)) if llama3_factor_raw is not None else s
+        )
+        llama3_lam_high = ctx.divide(l_train_dec, llama3_high)
+        llama3_lam_low = ctx.divide(l_train_dec, llama3_low)
+        llama3_band_width = ctx.subtract(llama3_high, llama3_low)
+
+        longrope_mscale_dec: Decimal | None = None
+        longrope_mscale_sq_dec: Decimal | None = None
+        if "longrope" in methods:
+            ratio_ln = ctx.divide(ctx.ln(s), ctx.ln(l_train_dec))
+            longrope_mscale_dec = ctx.sqrt(ctx.add(Decimal(1), ratio_ln))
+            longrope_mscale_sq_dec = ctx.multiply(longrope_mscale_dec, longrope_mscale_dec)
 
         methods_out: dict[str, Any] = {}
         ramp_width = ctx.subtract(beta, alpha)
@@ -237,9 +376,11 @@ class DecimalOracle:
             has_unseen = False
 
             ntk_theta_cur = Decimal(1)
+            dyn_ntk_theta_cur = Decimal(1)
 
             for i in range(pair_count):
                 bt = base_thetas[i]
+                bl = base_lambdas[i]
                 r_train = train_rotations_list[i]
                 unseen = unseen_flags[i]
                 u_guard = unseen_guarded[i]
@@ -247,13 +388,18 @@ class DecimalOracle:
                 yarn_gamma_dec: Decimal | None = None
                 yarn_band: str | None = None
                 yarn_band_guard = False
+                llama3_smooth_dec: Decimal | None = None
+                llama3_band: str | None = None
+                llama3_band_guard = False
+                longrope_factor_dec: Decimal | None = None
 
                 if method == "unscaled":
                     eff_theta = bt
                 elif method == "linear_pi":
                     eff_theta = ctx.divide(bt, s)
                 elif method == "ntk_aware":
-                    assert ntk_step_dec is not None
+                    if ntk_step_dec is None:
+                        raise RuntimeError("ntk_step_dec was not precomputed")
                     if i == 0:
                         ntk_theta_cur = Decimal(1)
                     else:
@@ -281,6 +427,61 @@ class DecimalOracle:
                     )
                     term_high = ctx.multiply(yarn_gamma_dec, bt)
                     eff_theta = ctx.add(term_low, term_high)
+                elif method == "llama3_smooth":
+                    llama3_band_guard = (
+                        _rel_margin_guarded(bl, llama3_lam_high, ctx)
+                        or _rel_margin_guarded(bl, llama3_lam_low, ctx)
+                    )
+                    if bl < llama3_lam_high:
+                        llama3_smooth_dec = Decimal(1)
+                        llama3_band = "high_freq_unscaled"
+                    elif bl > llama3_lam_low:
+                        llama3_smooth_dec = Decimal(0)
+                        llama3_band = "low_freq_scaled"
+                    else:
+                        raw_sm = ctx.divide(ctx.subtract(r_train, llama3_low), llama3_band_width)
+                        if raw_sm < 0:
+                            raw_sm = Decimal(0)
+                        elif raw_sm > 1:
+                            raw_sm = Decimal(1)
+                        llama3_smooth_dec = raw_sm
+                        llama3_band = "mid_freq_smooth"
+                    if llama3_eff_factor_dec == Decimal(1):
+                        eff_theta = bt
+                    elif llama3_band == "high_freq_unscaled":
+                        eff_theta = bt
+                    elif llama3_band == "low_freq_scaled":
+                        eff_theta = ctx.divide(bt, llama3_eff_factor_dec)
+                    else:
+                        term_low = ctx.multiply(
+                            ctx.subtract(Decimal(1), llama3_smooth_dec),
+                            ctx.divide(bt, llama3_eff_factor_dec),
+                        )
+                        term_high = ctx.multiply(llama3_smooth_dec, bt)
+                        eff_theta = ctx.add(term_low, term_high)
+                elif method == "dynamic_ntk":
+                    if dyn_ntk_step_dec is None:
+                        raise RuntimeError("dyn_ntk_step_dec was not precomputed")
+                    if i == 0:
+                        dyn_ntk_theta_cur = Decimal(1)
+                    else:
+                        dyn_ntk_theta_cur = ctx.multiply(dyn_ntk_theta_cur, dyn_ntk_step_dec)
+                    eff_theta = dyn_ntk_theta_cur
+                elif method == "longrope":
+                    if longrope_factors_dec is not None:
+                        longrope_factor_dec = longrope_factors_dec[i]
+                    else:
+                        if r_train < alpha:
+                            gamma_lr = Decimal(0)
+                        elif r_train > beta:
+                            gamma_lr = Decimal(1)
+                        else:
+                            gamma_lr = ctx.divide(ctx.subtract(r_train, alpha), ramp_width)
+                        if s == Decimal(1):
+                            longrope_factor_dec = Decimal(1)
+                        else:
+                            longrope_factor_dec = self._pow(s, ctx.subtract(Decimal(1), gamma_lr))
+                    eff_theta = ctx.divide(bt, longrope_factor_dec)
                 else:
                     raise ValueError(f"unknown method: {method}")
 
@@ -289,14 +490,13 @@ class DecimalOracle:
                 delta_phi = ctx.multiply(stride_dec, eff_theta)
                 base_stride_phi = ctx.multiply(stride_dec, bt)
 
-                # Exact folded_alias_rad
                 if delta_phi <= self.pi:
                     folded = delta_phi
                 else:
                     rem = ctx.add(delta_phi, self.pi) % self.two_pi
                     folded = abs(ctx.subtract(rem, self.pi))
 
-                adj_cos = _dec_cos(delta_phi, self.pi, self.two_pi, ctx)
+                adj_cos = self._cos(delta_phi)
                 comp_ratio = ctx.divide(bt, eff_theta)
                 rho = ctx.divide(
                     ctx.multiply(l_ext_dec, eff_theta),
@@ -371,12 +571,23 @@ class DecimalOracle:
                         "compression_induced_collapse": collapse_guard,
                         "inherently_sub_threshold": base_below_guard,
                         "yarn_band": yarn_band_guard,
+                        "llama3_band": llama3_band_guard,
                     },
                 }
                 if method == "yarn":
-                    assert yarn_gamma_dec is not None and yarn_band is not None
+                    if yarn_gamma_dec is None or yarn_band is None:
+                        raise RuntimeError("yarn pair fields missing")
                     pair_entry["yarn_gamma"] = _dec_to_f64(yarn_gamma_dec)
                     pair_entry["yarn_band"] = yarn_band
+                elif method == "llama3_smooth":
+                    if llama3_smooth_dec is None or llama3_band is None:
+                        raise RuntimeError("llama3 pair fields missing")
+                    pair_entry["llama3_smooth_factor"] = _dec_to_f64(llama3_smooth_dec)
+                    pair_entry["llama3_band"] = llama3_band
+                elif method == "longrope":
+                    if longrope_factor_dec is None:
+                        raise RuntimeError("longrope_factor missing")
+                    pair_entry["longrope_factor"] = _dec_to_f64(longrope_factor_dec)
                 pairs_out.append(pair_entry)
 
             summary = {
@@ -400,12 +611,26 @@ class DecimalOracle:
                 "pairs": pairs_out,
             }
             if method == "ntk_aware":
-                assert ntk_scaled_base_dec is not None
+                if ntk_scaled_base_dec is None:
+                    raise RuntimeError("ntk_scaled_base_dec missing")
                 m_entry["ntk_scaled_base"] = _dec_to_f64(ntk_scaled_base_dec)
             elif method == "yarn":
-                assert yarn_mscale_dec is not None and yarn_mscale_sq_dec is not None
+                if yarn_mscale_dec is None or yarn_mscale_sq_dec is None:
+                    raise RuntimeError("yarn mscale missing")
                 m_entry["yarn_mscale"] = _dec_to_f64(yarn_mscale_dec)
                 m_entry["yarn_mscale_sq"] = _dec_to_f64(yarn_mscale_sq_dec)
+            elif method == "llama3_smooth":
+                m_entry["llama3_factor"] = _dec_to_f64(llama3_eff_factor_dec)
+            elif method == "dynamic_ntk":
+                if dyn_ntk_scaled_base_dec is None:
+                    raise RuntimeError("dyn_ntk_scaled_base_dec missing")
+                m_entry["dynamic_ntk_alpha"] = _dec_to_f64(dyn_ntk_alpha)
+                m_entry["dynamic_ntk_scaled_base"] = _dec_to_f64(dyn_ntk_scaled_base_dec)
+            elif method == "longrope":
+                if longrope_mscale_dec is None or longrope_mscale_sq_dec is None:
+                    raise RuntimeError("longrope mscale missing")
+                m_entry["longrope_mscale"] = _dec_to_f64(longrope_mscale_dec)
+                m_entry["longrope_mscale_sq"] = _dec_to_f64(longrope_mscale_sq_dec)
             methods_out[method] = m_entry
 
         return {
@@ -413,15 +638,13 @@ class DecimalOracle:
             "methods": methods_out,
         }
 
-    def eval_sink(self, row: dict[str, Any]) -> dict[str, Any]:
+    def _eval_sink_scaled(
+        self,
+        w_f64: list[float],
+        mass_thresh: Decimal,
+        ent_thresh: Decimal,
+    ) -> dict[str, Any]:
         ctx = self.ctx
-        logits_f64 = [float(z) for z in row["logits"]]
-        scale_f64 = float(row.get("logit_scale", 1.0))
-        mass_thresh = Decimal(float(row.get("sink_mass_threshold", 0.5)))
-        ent_thresh = Decimal(float(row.get("sink_norm_entropy_threshold", 0.5)))
-
-        # Consume binary64-rounded scaled logits fl(logit_scale * z_j) with subnormal flush.
-        w_f64 = [_flush_subnormal_f64(scale_f64 * z) for z in logits_f64]
         w = [Decimal(v) for v in w_f64]
         n = len(w)
 
@@ -431,7 +654,6 @@ class DecimalOracle:
                 top1_idx = idx
         max_logit = w[top1_idx]
 
-        # Guard top1_idx if another element is strictly below max_logit yet within 1e-12 rel
         top1_guard = False
         max_scale = max(abs(max_logit), Decimal(1))
         for idx in range(n):
@@ -453,11 +675,13 @@ class DecimalOracle:
 
         probs: list[Decimal] = []
         entropy = Decimal(0)
+        hhi = Decimal(0)
         for wj in w:
             u = ctx.subtract(wj, max_logit)
             log_p = ctx.subtract(u, ln_s)
             p = _flush_subnormal_dec(ctx.exp(log_p))
             probs.append(p)
+            hhi = ctx.add(hhi, ctx.multiply(p, p))
             if p > 0:
                 entropy = ctx.subtract(entropy, ctx.multiply(p, log_p))
 
@@ -483,6 +707,28 @@ class DecimalOracle:
             eff_support = Decimal(1)
         if eff_support > Decimal(n):
             eff_support = Decimal(n)
+
+        min_hhi = ctx.divide(Decimal(1), Decimal(n))
+        if hhi < min_hhi:
+            hhi = min_hhi
+        if hhi > Decimal(1):
+            hhi = Decimal(1)
+        hhi = _flush_subnormal_dec(hhi)
+        renyi2 = ctx.multiply(Decimal(-1), ctx.ln(hhi))
+        if renyi2 < 0:
+            renyi2 = Decimal(0)
+        if renyi2 > max_entropy:
+            renyi2 = max_entropy
+        renyi2 = _flush_subnormal_dec(renyi2)
+
+        if n <= 1:
+            logit_gap = Decimal(0)
+        else:
+            second = max(w[idx] for idx in range(n) if idx != top1_idx)
+            logit_gap = ctx.subtract(max_logit, second)
+            if logit_gap < 0:
+                logit_gap = Decimal(0)
+            logit_gap = _flush_subnormal_dec(logit_gap)
 
         tail_mass = _flush_subnormal_dec(ctx.divide(s_rest, ctx.add(Decimal(1), s_rest)))
         top1_mass = probs[top1_idx]
@@ -514,6 +760,9 @@ class DecimalOracle:
             "max_entropy_nats": _dec_to_f64(max_entropy),
             "normalized_entropy": _dec_to_f64(norm_entropy),
             "effective_support": _dec_to_f64(eff_support),
+            "hhi_concentration": _dec_to_f64(hhi),
+            "renyi2_entropy_nats": _dec_to_f64(renyi2),
+            "top1_top2_logit_gap": _dec_to_f64(logit_gap),
             "top1_sink_flag": top1_sink,
             "pos0_sink_flag": pos0_sink,
             "guarded": {
@@ -521,6 +770,324 @@ class DecimalOracle:
                 "top1_sink_flag": top1_sink_guard,
                 "pos0_sink_flag": pos0_sink_guard,
             },
+        }
+
+    def eval_sink(self, row: dict[str, Any]) -> dict[str, Any]:
+        logits_f64 = [float(z) for z in row["logits"]]
+        scale_f64 = float(row.get("logit_scale", 1.0))
+        mass_thresh = Decimal(float(row.get("sink_mass_threshold", 0.5)))
+        ent_thresh = Decimal(float(row.get("sink_norm_entropy_threshold", 0.5)))
+        w_f64 = [_flush_subnormal_f64(scale_f64 * z) for z in logits_f64]
+        return self._eval_sink_scaled(w_f64, mass_thresh, ent_thresh)
+
+    def eval_spectral(self, case: dict[str, Any]) -> dict[str, Any]:
+        """Evaluates spectral kernel, band energies, cancellation-free rank, and causal
+        coupled sink rows using mirrored binary64 products from Rust-emitted theta_eff.
+        Enforces the hard 50,000-evaluation per-config trig cap (cos + sin).
+        """
+        ctx = self.ctx
+        trig_start = self.trig_eval_count
+        spec = case["spec"]
+        d = int(spec["d"])
+        pair_count = d // 2
+        l_train = int(spec["l_train"])
+        l_ext = int(spec["l_ext"])
+        alpha = float(spec.get("alpha", 1.0))
+        beta = float(spec.get("beta", 32.0))
+        stride = int(spec.get("position_stride", 1))
+        lag_samples = int(spec.get("lag_samples", 256))
+        mainlobe_radius = spec.get("mainlobe_radius", None)
+        collision_threshold = Decimal(float(spec.get("collision_threshold", 0.50)))
+        rope_kernel_gain = float(spec.get("rope_kernel_gain", 1.0))
+        query_position = spec.get("query_position", None)
+        rows = list(spec.get("rows", []))
+        methods = list(spec.get("methods", ["unscaled", "linear_pi", "ntk_aware", "yarn"]))
+        subsample_lags = case.get("subsample_lags", None)
+
+        lag_grid = build_lag_grid(l_train, l_ext, lag_samples)
+        max_lag = l_ext - 1
+
+        # Partition base spectrum by training rotation bands (matching Rust).
+        rope_ref = self.eval_rope(spec)
+        base_bs = rope_ref["base_spectrum"]
+        high_indices = [i for i, bp in enumerate(base_bs) if bp["train_rotations"] > beta]
+        low_indices = [i for i, bp in enumerate(base_bs) if bp["train_rotations"] < alpha]
+        mid_indices = [
+            i for i, bp in enumerate(base_bs) if alpha <= bp["train_rotations"] <= beta
+        ]
+
+        rust_thetas_map: dict[str, list[float]] = case.get("rust_thetas_by_method", {})
+
+        def check_budget() -> None:
+            used = self.trig_eval_count - trig_start
+            if used > MAX_SPECTRAL_TRIG_EVALS_PER_CONFIG:
+                raise RuntimeError(
+                    f"spectral oracle trig budget exceeded: {used} > {MAX_SPECTRAL_TRIG_EVALS_PER_CONFIG}"
+                )
+
+        def kernel_from_thetas(thetas_f64: list[float], lag: int) -> Decimal:
+            if lag == 0:
+                return Decimal(1)
+            lag_f = float(lag)
+            total = Decimal(0)
+            for th in thetas_f64:
+                arg = _flush_subnormal_f64(lag_f * th)
+                total = ctx.add(total, self._cos(Decimal(arg)))
+            check_budget()
+            val = ctx.divide(total, Decimal(pair_count))
+            if val < Decimal(-1):
+                val = Decimal(-1)
+            elif val > Decimal(1):
+                val = Decimal(1)
+            return _flush_subnormal_dec(val)
+
+        baseline_rows = [self.eval_sink(r) for r in rows]
+        max_row_len = max((len(r["logits"]) for r in rows), default=0)
+        cache_bounds: tuple[int, int] | None = None
+        if max_row_len > 0:
+            span = max_row_len - 1
+            if query_position is not None:
+                cache_bounds = (int(query_position) - span, int(query_position))
+            else:
+                cache_bounds = (0, span)
+
+        k_floor = Decimal(8 * pair_count) * Decimal(F64_EPS)
+        methods_out: dict[str, Any] = {}
+
+        for method in methods:
+            if method in rust_thetas_map:
+                thetas_f64 = [float(x) for x in rust_thetas_map[method]]
+            else:
+                thetas_f64 = [
+                    float(p["effective_theta"]) for p in rope_ref["methods"][method]["pairs"]
+                ]
+
+            # Effective spectral rank using mirrored binary64 half-angle arguments.
+            stride_f = float(stride)
+            weights: list[Decimal] = []
+            weight_sum = Decimal(0)
+            for th in thetas_f64:
+                dphi = _flush_subnormal_f64(stride_f * th)
+                half = _flush_subnormal_f64(0.5 * dphi)
+                sv = self._sin(Decimal(half))
+                wv = _flush_subnormal_dec(ctx.multiply(Decimal(2), ctx.multiply(sv, sv)))
+                weights.append(wv)
+                weight_sum = ctx.add(weight_sum, wv)
+            check_budget()
+            weight_sum = _flush_subnormal_dec(weight_sum)
+            if weight_sum == 0:
+                eff_rank = Decimal(0)
+            else:
+                sum_sq = Decimal(0)
+                for wv in weights:
+                    pr = ctx.divide(wv, weight_sum)
+                    sum_sq = ctx.add(sum_sq, ctx.multiply(pr, pr))
+                sum_sq = _flush_subnormal_dec(sum_sq)
+                if sum_sq == 0:
+                    eff_rank = Decimal(0)
+                else:
+                    eff_rank = ctx.divide(Decimal(1), sum_sq)
+                    if eff_rank < Decimal(1):
+                        eff_rank = Decimal(1)
+                    elif eff_rank > Decimal(pair_count):
+                        eff_rank = Decimal(pair_count)
+                    eff_rank = _flush_subnormal_dec(eff_rank)
+
+            if subsample_lags is not None:
+                sub_curve = [
+                    {"lag": int(lg), "kernel_value": _dec_to_f64(kernel_from_thetas(thetas_f64, int(lg)))}
+                    for lg in subsample_lags
+                ]
+                methods_out[method] = {
+                    "method": method,
+                    "subsampled": True,
+                    "effective_spectral_rank": _dec_to_f64(eff_rank),
+                    "sampled_curve": sub_curve,
+                }
+                continue
+
+            p_dec = Decimal(pair_count)
+            lag_count_dec = Decimal(len(lag_grid))
+            sampled_curve_dec: list[tuple[int, Decimal]] = []
+            sum_sq_k = Decimal(0)
+            sum_sq_h = Decimal(0)
+            sum_sq_m = Decimal(0)
+            sum_sq_l = Decimal(0)
+
+            for lag in lag_grid:
+                lag_f = float(lag)
+                cos_vals: list[Decimal] = []
+                for th in thetas_f64:
+                    arg = _flush_subnormal_f64(lag_f * th)
+                    cos_vals.append(self._cos(Decimal(arg)))
+                check_budget()
+
+                sum_all = Decimal(0)
+                for cv in cos_vals:
+                    sum_all = ctx.add(sum_all, cv)
+                k_val = ctx.divide(sum_all, p_dec)
+                if k_val < Decimal(-1):
+                    k_val = Decimal(-1)
+                elif k_val > Decimal(1):
+                    k_val = Decimal(1)
+                k_val = _flush_subnormal_dec(k_val)
+                sampled_curve_dec.append((lag, k_val))
+                sum_sq_k = ctx.add(sum_sq_k, ctx.multiply(k_val, k_val))
+
+                sh = Decimal(0)
+                for idx in high_indices:
+                    sh = ctx.add(sh, cos_vals[idx])
+                sm = Decimal(0)
+                for idx in mid_indices:
+                    sm = ctx.add(sm, cos_vals[idx])
+                sl = Decimal(0)
+                for idx in low_indices:
+                    sl = ctx.add(sl, cos_vals[idx])
+                bh = ctx.divide(sh, p_dec)
+                bm = ctx.divide(sm, p_dec)
+                bl = ctx.divide(sl, p_dec)
+                sum_sq_h = ctx.add(sum_sq_h, ctx.multiply(bh, bh))
+                sum_sq_m = ctx.add(sum_sq_m, ctx.multiply(bm, bm))
+                sum_sq_l = ctx.add(sum_sq_l, ctx.multiply(bl, bl))
+
+            mean_sq_k = _flush_subnormal_dec(min(Decimal(1), max(Decimal(0), ctx.divide(sum_sq_k, lag_count_dec))))
+            hi_e = _flush_subnormal_dec(min(Decimal(1), max(Decimal(0), ctx.divide(sum_sq_h, lag_count_dec))))
+            mid_e = _flush_subnormal_dec(min(Decimal(1), max(Decimal(0), ctx.divide(sum_sq_m, lag_count_dec))))
+            low_e = _flush_subnormal_dec(min(Decimal(1), max(Decimal(0), ctx.divide(sum_sq_l, lag_count_dec))))
+
+            mainlobe_guard = False
+            if mainlobe_radius is not None:
+                eff_mainlobe = int(mainlobe_radius)
+            else:
+                half_thresh = ctx.multiply(Decimal("0.5"), collision_threshold)
+                eff_mainlobe = max_lag + 1
+                for lg, kv in sampled_curve_dec:
+                    if abs(ctx.subtract(kv, half_thresh)) <= k_floor:
+                        mainlobe_guard = True
+                    if kv < half_thresh:
+                        eff_mainlobe = lg + 1
+                        break
+
+            sidelobes = [(lg, kv) for (lg, kv) in sampled_curve_dec if lg >= eff_mainlobe]
+            peak_sl_abs = Decimal(0)
+            peak_sl_lag: int | None = None
+            peak_lag_guard = mainlobe_guard
+            coll_count = 0
+            coll_guard = mainlobe_guard
+            for lg, kv in sidelobes:
+                ak = abs(kv)
+                if peak_sl_lag is None or ak > peak_sl_abs:
+                    peak_sl_abs = ak
+                    peak_sl_lag = lg
+                if abs(ctx.subtract(kv, collision_threshold)) <= k_floor:
+                    coll_guard = True
+                if kv >= collision_threshold:
+                    coll_count += 1
+            if peak_sl_lag is not None:
+                for lg, kv in sidelobes:
+                    if lg != peak_sl_lag and abs(ctx.subtract(peak_sl_abs, abs(kv))) <= k_floor:
+                        peak_lag_guard = True
+                        break
+
+            top_sorted = sorted(sidelobes, key=lambda pair: (-pair[1], pair[0]))[:16]
+            top_order_guard = mainlobe_guard
+            for i in range(len(top_sorted) - 1):
+                if abs(ctx.subtract(top_sorted[i][1], top_sorted[i + 1][1])) <= k_floor:
+                    top_order_guard = True
+                    break
+
+            coupled_rows_out = []
+            sink_induced_rows = 0
+            if cache_bounds is not None:
+                lag_start, lag_end = cache_bounds
+                k_cache = [
+                    kernel_from_thetas(thetas_f64, lg) for lg in range(lag_start, lag_end + 1)
+                ]
+                for ridx, row_spec in enumerate(rows):
+                    logits_f64 = [float(z) for z in row_spec["logits"]]
+                    scale_f64 = float(row_spec.get("logit_scale", 1.0))
+                    mass_t = Decimal(float(row_spec.get("sink_mass_threshold", 0.5)))
+                    ent_t = Decimal(float(row_spec.get("sink_norm_entropy_threshold", 0.5)))
+                    n = len(logits_f64)
+                    q = int(query_position) if query_position is not None else (n - 1)
+                    w_coupled: list[float] = []
+                    for j, z in enumerate(logits_f64):
+                        dist = q - j
+                        k_f = _dec_to_f64(k_cache[dist - lag_start])
+                        b_f = _flush_subnormal_f64(rope_kernel_gain * k_f)
+                        w_coupled.append(_flush_subnormal_f64(scale_f64 * z + b_f))
+                    c_rep = self._eval_sink_scaled(w_coupled, mass_t, ent_t)
+                    b_rep = baseline_rows[ridx]
+                    d_pos0 = _flush_subnormal_f64(c_rep["pos0_mass"] - b_rep["pos0_mass"])
+                    d_ent = _flush_subnormal_f64(c_rep["entropy_nats"] - b_rep["entropy_nats"])
+                    amp_ratio = (
+                        _flush_subnormal_f64(c_rep["pos0_mass"] / b_rep["pos0_mass"])
+                        if b_rep["pos0_mass"] > 0.0
+                        else None
+                    )
+                    sink_ind = (not b_rep["pos0_sink_flag"]) and c_rep["pos0_sink_flag"]
+                    if sink_ind:
+                        sink_induced_rows += 1
+                    sink_ind_guard = (
+                        b_rep["guarded"]["pos0_sink_flag"] or c_rep["guarded"]["pos0_sink_flag"]
+                    )
+                    coupled_rows_out.append({
+                        "row_id": row_spec["row_id"],
+                        "row_len": n,
+                        "query_position": q,
+                        "baseline_pos0_mass": b_rep["pos0_mass"],
+                        "coupled_pos0_mass": c_rep["pos0_mass"],
+                        "delta_pos0_mass": d_pos0,
+                        "baseline_entropy_nats": b_rep["entropy_nats"],
+                        "coupled_entropy_nats": c_rep["entropy_nats"],
+                        "delta_entropy_nats": d_ent,
+                        "sink_amplification_ratio": amp_ratio,
+                        "baseline_hhi": b_rep["hhi_concentration"],
+                        "coupled_hhi": c_rep["hhi_concentration"],
+                        "baseline_renyi2_nats": b_rep["renyi2_entropy_nats"],
+                        "coupled_renyi2_nats": c_rep["renyi2_entropy_nats"],
+                        "baseline_top1_top2_logit_gap": b_rep["top1_top2_logit_gap"],
+                        "coupled_top1_top2_logit_gap": c_rep["top1_top2_logit_gap"],
+                        "baseline_top1_sink_flag": b_rep["top1_sink_flag"],
+                        "baseline_pos0_sink_flag": b_rep["pos0_sink_flag"],
+                        "coupled_pos0_sink_flag": c_rep["pos0_sink_flag"],
+                        "sink_induced_flag": sink_ind,
+                        "guarded": {"sink_induced_flag": sink_ind_guard},
+                    })
+
+            methods_out[method] = {
+                "method": method,
+                "subsampled": False,
+                "lag_count": len(lag_grid),
+                "effective_mainlobe_radius": eff_mainlobe,
+                "mean_sq_kernel_energy": _dec_to_f64(mean_sq_k),
+                "peak_sidelobe_abs": _dec_to_f64(peak_sl_abs),
+                "peak_sidelobe_lag": peak_sl_lag,
+                "high_freq_band_energy": _dec_to_f64(hi_e),
+                "mid_freq_band_energy": _dec_to_f64(mid_e),
+                "low_freq_band_energy": _dec_to_f64(low_e),
+                "effective_spectral_rank": _dec_to_f64(eff_rank),
+                "collision_lag_count": coll_count,
+                "top_collision_lags": [
+                    {"lag": lg, "kernel_value": _dec_to_f64(kv)} for lg, kv in top_sorted
+                ],
+                "sampled_curve": [
+                    {"lag": lg, "kernel_value": _dec_to_f64(kv)} for lg, kv in sampled_curve_dec
+                ],
+                "sink_induced_rows": sink_induced_rows,
+                "coupled_sink_rows": coupled_rows_out,
+                "guarded": {
+                    "effective_mainlobe_radius": mainlobe_guard,
+                    "collision_lag_count": coll_guard,
+                    "peak_sidelobe_lag": peak_lag_guard,
+                    "top_collision_lags": top_order_guard,
+                },
+            }
+
+        return {
+            "lag_grid": lag_grid,
+            "trig_evals_used": self.trig_eval_count - trig_start,
+            "spectral_methods": methods_out,
         }
 
 
@@ -533,6 +1100,8 @@ def _check_float_tol(
     r_train: float = 0.0,
     ramp_width: float = 1.0,
     max_logit: float = 0.0,
+    pair_count: int = 1,
+    kernel_gain: float = 1.0,
 ) -> tuple[bool, float, float]:
     """Per-field float comparator. Returns (ok, abs_err, rel_err)."""
     if not math.isfinite(actual):
@@ -548,10 +1117,21 @@ def _check_float_tol(
     abs_floor = 0.0
     if field in ("adj_cosine", "folded_alias_rad") and delta_phi <= 64.0:
         abs_floor = 1e-13
-    elif field == "yarn_gamma" and ramp_width > 0.0 and 0.0 < expected < 1.0:
+    elif field in ("yarn_gamma", "llama3_smooth_factor") and ramp_width > 0.0 and 0.0 < expected < 1.0:
         abs_floor = 4.0 * r_train * F64_EPS / ramp_width
     elif field == "log_sum_exp":
         abs_floor = 1e-15 * max(1.0, abs(max_logit))
+    elif field in (
+        "kernel_value",
+        "peak_sidelobe_abs",
+        "mean_sq_kernel_energy",
+        "high_freq_band_energy",
+        "mid_freq_band_energy",
+        "low_freq_band_energy",
+    ):
+        abs_floor = 8.0 * pair_count * F64_EPS
+    elif field in ("delta_pos0_mass", "delta_entropy_nats", "coupled_pos0_mass", "coupled_entropy_nats"):
+        abs_floor = 16.0 * pair_count * F64_EPS * (1.0 + kernel_gain)
 
     if expected == 0.0 and abs_floor == 0.0:
         return actual == 0.0, abs_err, rel_err
@@ -580,10 +1160,10 @@ def verify_fixtures(path: str) -> int:
         got = oracle.eval_rope(inp)
         ramp_width = float(inp.get("beta", 32.0)) - float(inp.get("alpha", 1.0))
 
-        # Base spectrum
         exp_bs = exp["base_spectrum"]
         got_bs = got["base_spectrum"]
-        assert len(exp_bs) == len(got_bs), f"{fid}: base_spectrum len mismatch"
+        if len(exp_bs) != len(got_bs):
+            raise RuntimeError(f"{fid}: base_spectrum len mismatch ({len(exp_bs)} != {len(got_bs)})")
         for ep, gp in zip(exp_bs, got_bs):
             for k in ("pair_index", "unseen_base_wavelength"):
                 if ep[k] != gp[k]:
@@ -597,7 +1177,6 @@ def verify_fixtures(path: str) -> int:
                 if not ok:
                     failures.append(f"{fid} base[{ep['pair_index']}].{k}: fixture={ep[k]} oracle={gp[k]} ae={ae} re={re}")
 
-        # Methods
         for mname, em in exp["methods"].items():
             gm = got["methods"][mname]
             ok, ae, re = _check_float_tol("extension_factor", em["extension_factor"], gm["extension_factor"])
@@ -678,7 +1257,6 @@ def verify_fixtures(path: str) -> int:
                                 f"{fid} {mname}.pairs[{idx}].{k}: fixture={ep[k]} oracle={gp[k]} ae={ae} re={re}"
                             )
 
-    # Attention sink fixtures
     for row in data["attention_sink_fixtures"]["rows"]:
         rid = row["row_id"]
         inp = row["input"]
@@ -729,13 +1307,167 @@ def verify_fixtures(path: str) -> int:
     return 0
 
 
+def verify_v02_fixtures(path: str) -> int:
+    def reject_constant(c: str) -> None:
+        raise ValueError(f"non-finite JSON constant: {c}")
+
+    with open(path, "r", encoding="utf-8") as fh:
+        data = json.load(fh, parse_constant=reject_constant)
+
+    oracle = DecimalOracle()
+    failures: list[str] = []
+    checked_floats = 0
+
+    for fx in data.get("rope_v02_fixtures", []):
+        fid = fx["fixture_id"]
+        inp = fx["input"]
+        exp = fx["expected"]
+        got = oracle.eval_rope(inp)
+        yarn_rw = float(inp.get("beta", 32.0)) - float(inp.get("alpha", 1.0))
+        l3_rw = float(inp.get("llama3_high_freq_factor", 4.0)) - float(inp.get("llama3_low_freq_factor", 1.0))
+        got_bs = got["base_spectrum"]
+
+        for mname, em in exp["methods"].items():
+            gm = got["methods"][mname]
+            for extra_k in (
+                "extension_factor",
+                "ntk_scaled_base",
+                "yarn_mscale",
+                "yarn_mscale_sq",
+                "llama3_factor",
+                "dynamic_ntk_alpha",
+                "dynamic_ntk_scaled_base",
+                "longrope_mscale",
+                "longrope_mscale_sq",
+            ):
+                if extra_k in em:
+                    ok, ae, re = _check_float_tol(extra_k, em[extra_k], gm[extra_k])
+                    checked_floats += 1
+                    if not ok:
+                        failures.append(f"{fid} {mname}.{extra_k}: {em[extra_k]} vs {gm[extra_k]} ae={ae} re={re}")
+            es, gs = em["summary"], gm["summary"]
+            for k in (
+                "pair_count",
+                "unseen_base_wavelength_pairs",
+                "ood_phase_extrapolated_pairs",
+                "nyquist_aliased_pairs",
+                "below_min_phase_sep_pairs",
+                "compression_induced_collapse_pairs",
+                "all_pairs_collapsed",
+            ):
+                if es[k] != gs[k]:
+                    failures.append(f"{fid} {mname}.summary.{k}: {es[k]} != {gs[k]}")
+            for k in ("max_delta_phi", "min_delta_phi", "max_compression_ratio", "max_ood_phase_excursion_ratio"):
+                ok, ae, re = _check_float_tol(k, es[k], gs[k])
+                checked_floats += 1
+                if not ok:
+                    failures.append(f"{fid} {mname}.summary.{k}: {es[k]} vs {gs[k]}")
+            if "pairs" in em:
+                for ep in em["pairs"]:
+                    idx = ep["pair_index"]
+                    gp = gm["pairs"][idx]
+                    r_tr = got_bs[idx]["train_rotations"]
+                    d_phi = gp["delta_phi"]
+                    for k in ("yarn_band", "llama3_band"):
+                        if k in ep and ep[k] != gp[k]:
+                            failures.append(f"{fid} {mname}.pairs[{idx}].{k}: {ep[k]} != {gp[k]}")
+                    for k in (
+                        "effective_theta",
+                        "effective_lambda",
+                        "delta_phi",
+                        "compression_ratio",
+                        "phase_excursion_ratio",
+                        "yarn_gamma",
+                        "llama3_smooth_factor",
+                        "longrope_factor",
+                    ):
+                        if k in ep:
+                            rw = l3_rw if k == "llama3_smooth_factor" else yarn_rw
+                            ok, ae, re = _check_float_tol(
+                                k, ep[k], gp[k], delta_phi=d_phi, r_train=r_tr, ramp_width=rw
+                            )
+                            checked_floats += 1
+                            if not ok:
+                                failures.append(f"{fid} {mname}.pairs[{idx}].{k}: {ep[k]} vs {gp[k]} ae={ae} re={re}")
+
+    for sfx in data.get("spectral_v02_fixtures", []):
+        fid = sfx["fixture_id"]
+        inp = sfx["input"]
+        exp = sfx["expected"]
+        got = oracle.eval_spectral({"spec": inp})
+        p_cnt = int(inp["d"]) // 2
+        gain = float(inp.get("rope_kernel_gain", 1.0))
+        for mname, em in exp["spectral_methods"].items():
+            gm = got["spectral_methods"][mname]
+            for dk in ("lag_count", "effective_mainlobe_radius", "collision_lag_count", "peak_sidelobe_lag", "sink_induced_rows"):
+                if dk in em and em[dk] != gm[dk]:
+                    failures.append(f"{fid} {mname}.{dk}: {em[dk]} != {gm[dk]}")
+            for fk in (
+                "mean_sq_kernel_energy",
+                "peak_sidelobe_abs",
+                "high_freq_band_energy",
+                "mid_freq_band_energy",
+                "low_freq_band_energy",
+                "effective_spectral_rank",
+            ):
+                if fk in em:
+                    ok, ae, re = _check_float_tol(
+                        fk, em[fk], gm[fk], pair_count=p_cnt, kernel_gain=gain
+                    )
+                    checked_floats += 1
+                    if not ok:
+                        failures.append(f"{fid} {mname}.{fk}: {em[fk]} vs {gm[fk]} ae={ae} re={re}")
+            if "coupled_sink_rows" in em:
+                for er, gr in zip(em["coupled_sink_rows"], gm["coupled_sink_rows"]):
+                    for dk in ("row_id", "query_position", "sink_induced_flag", "baseline_top1_sink_flag"):
+                        if er[dk] != gr[dk]:
+                            failures.append(f"{fid} {mname}.{er['row_id']}.{dk}: {er[dk]} != {gr[dk]}")
+                    if (er.get("sink_amplification_ratio") is None) != (gr.get("sink_amplification_ratio") is None):
+                        failures.append(f"{fid} {mname}.{er['row_id']}.sink_amplification_ratio nullness mismatch")
+                    for fk in (
+                        "baseline_pos0_mass",
+                        "coupled_pos0_mass",
+                        "delta_pos0_mass",
+                        "baseline_entropy_nats",
+                        "coupled_entropy_nats",
+                        "delta_entropy_nats",
+                        "baseline_hhi",
+                        "coupled_hhi",
+                        "baseline_renyi2_nats",
+                        "coupled_renyi2_nats",
+                    ):
+                        ok, ae, re = _check_float_tol(
+                            fk, er[fk], gr[fk], pair_count=p_cnt, kernel_gain=gain
+                        )
+                        checked_floats += 1
+                        if not ok:
+                            failures.append(f"{fid} {mname}.{er['row_id']}.{fk}: {er[fk]} vs {gr[fk]} ae={ae} re={re}")
+
+    if failures:
+        for msg in failures[:30]:
+            sys.stderr.write(f"FAIL: {msg}\n")
+        sys.stderr.write(f"Total failures: {len(failures)}\n")
+        return 1
+
+    print(
+        f"OK: verified {checked_floats} v0.2 float fields against 400-digit Decimal oracle "
+        f"(trig_evals={oracle.trig_eval_count})"
+    )
+    return 0
+
+
 def run_batch() -> int:
     payload = json.load(sys.stdin)
     oracle = DecimalOracle()
-    out = {
+    out: dict[str, Any] = {
         "rope_results": [oracle.eval_rope(c) for c in payload.get("rope_cases", [])],
         "sink_results": [oracle.eval_sink(c) for c in payload.get("sink_cases", [])],
     }
+    if "spectral_cases" in payload:
+        out["spectral_results"] = [
+            oracle.eval_spectral(c) for c in payload.get("spectral_cases", [])
+        ]
+        out["total_trig_evals"] = oracle.trig_eval_count
     json.dump(out, sys.stdout, allow_nan=False)
     sys.stdout.write("\n")
     return 0
@@ -744,10 +1476,13 @@ def run_batch() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="400-digit Decimal reference oracle for rope-sink-probe")
     parser.add_argument("--verify-fixtures", metavar="PATH", help="Verify fixtures.json against the 400-digit oracle")
+    parser.add_argument("--verify-v02-fixtures", metavar="PATH", help="Verify v02_fixtures.json against the 400-digit oracle")
     parser.add_argument("--batch", action="store_true", help="Evaluate JSON batch from stdin")
     args = parser.parse_args()
     if args.verify_fixtures:
         return verify_fixtures(args.verify_fixtures)
+    if args.verify_v02_fixtures:
+        return verify_v02_fixtures(args.verify_v02_fixtures)
     if args.batch:
         return run_batch()
     parser.print_help()

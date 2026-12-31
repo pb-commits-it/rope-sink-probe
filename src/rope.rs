@@ -139,6 +139,9 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
 
         let (dynamic_ntk_alpha, dynamic_ntk_scaled_base) = if method == ScalingMethod::DynamicNtk {
             let cfg_alpha = finalize_output_f64(spec.dynamic_ntk_alpha)?;
+            #[cfg(feature = "mutant-dyn-ntk-alpha")]
+            let alpha_dyn = s;
+            #[cfg(not(feature = "mutant-dyn-ntk-alpha"))]
             let alpha_dyn = finalize_output_f64(cfg_alpha * s - (cfg_alpha - 1.0))?;
             let ntk_exp = d_f64 / (d_f64 - 2.0);
             let nb = finalize_output_f64(spec.base * alpha_dyn.powf(ntk_exp))?;
@@ -210,6 +213,20 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
                             Llama3Band::MidFreqSmooth,
                         )
                     };
+                    #[cfg(feature = "mutant-llama3-band")]
+                    let eff = if eff_factor == 1.0 {
+                        bp.base_theta
+                    } else {
+                        match band {
+                            Llama3Band::HighFreqUnscaled => bp.base_theta / eff_factor,
+                            Llama3Band::LowFreqScaled => bp.base_theta,
+                            Llama3Band::MidFreqSmooth => {
+                                (1.0 - smooth) * (bp.base_theta / eff_factor)
+                                    + smooth * bp.base_theta
+                            }
+                        }
+                    };
+                    #[cfg(not(feature = "mutant-llama3-band"))]
                     let eff = if eff_factor == 1.0 {
                         bp.base_theta
                     } else {
@@ -246,7 +263,11 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
                         if s == 1.0 {
                             1.0
                         } else {
-                            finalize_output_f64(s.powf(1.0 - gamma))?
+                            #[cfg(feature = "mutant-longrope-geo")]
+                            let factor = finalize_output_f64(1.0 + (1.0 - gamma) * (s - 1.0))?;
+                            #[cfg(not(feature = "mutant-longrope-geo"))]
+                            let factor = finalize_output_f64(s.powf(1.0 - gamma))?;
+                            factor
                         }
                     };
                     longrope_factor = Some(factor);
