@@ -32,6 +32,7 @@ pub enum ErrorCode {
     LogitOutOfRange,
     LogitScaleOutOfRange,
     SinkThresholdOutOfRange,
+    InvalidSpectralParams,
     NonFiniteOutput,
     IoError,
 }
@@ -69,6 +70,7 @@ impl ErrorCode {
             Self::LogitOutOfRange => "LOGIT_OUT_OF_RANGE",
             Self::LogitScaleOutOfRange => "LOGIT_SCALE_OUT_OF_RANGE",
             Self::SinkThresholdOutOfRange => "SINK_THRESHOLD_OUT_OF_RANGE",
+            Self::InvalidSpectralParams => "INVALID_SPECTRAL_PARAMS",
             Self::NonFiniteOutput => "NON_FINITE_OUTPUT",
             Self::IoError => "IO_ERROR",
         }

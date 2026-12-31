@@ -11,14 +11,18 @@ use rope_sink_probe::config::{
 use rope_sink_probe::error::{ErrorCode, ProbeError};
 use rope_sink_probe::json_emit::{
     write_compare_report_json, write_error_json, write_rope_report_json, write_sink_report_json,
-    EmitError,
+    write_spectral_report_json, EmitError,
 };
 use rope_sink_probe::json_parse::{
-    extract_analyze_input, extract_compare_input, extract_sink_input, parse_json,
+    extract_analyze_input, extract_compare_input, extract_sink_input, extract_spectral_input,
+    parse_json,
 };
 use rope_sink_probe::rope::{analyze_rope, RopeReport};
 use rope_sink_probe::sink::{analyze_sink_row, SinkRowReport};
-use rope_sink_probe::table_emit::{write_compare_table, write_rope_table, write_sink_table};
+use rope_sink_probe::spectral::analyze_spectral;
+use rope_sink_probe::table_emit::{
+    write_compare_table, write_rope_table, write_sink_table, write_spectral_table,
+};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::process::ExitCode;
@@ -56,6 +60,11 @@ enum CommandSpec {
         format: OutputFormat,
         strict: bool,
     },
+    Spectral {
+        input: String,
+        format: OutputFormat,
+        strict: bool,
+    },
 }
 
 const HELP_TEXT: &str = "\
@@ -76,6 +85,7 @@ USAGE:
                           [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
                           [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
                           [--longrope-factors <csv>] [--format json|table] [--strict]
+  rope-sink-probe spectral --input <FILE|-> [--format json|table] [--strict]
   rope-sink-probe sink    --input <FILE|-> [--format json|table] [--strict]
 
 NOTES:
@@ -191,7 +201,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
     if args.is_empty() {
         return Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "missing subcommand; expected analyze, rope, compare, or sink",
+            "missing subcommand; expected analyze, rope, compare, spectral, or sink",
         ));
     }
     if matches!(args[0].as_str(), "--help" | "-h") && args.len() == 1 {
@@ -199,8 +209,8 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
     }
 
     match args[0].as_str() {
-        "analyze" | "sink" => {
-            let is_analyze = args[0] == "analyze";
+        "analyze" | "sink" | "spectral" => {
+            let sub = args[0].as_str();
             let mut input: Option<String> = None;
             let mut format: Option<OutputFormat> = None;
             let mut strict = false;
@@ -249,18 +259,22 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 ProbeError::new(ErrorCode::InvalidCliArgs, "missing required --input flag")
             })?;
             let format = format.unwrap_or(OutputFormat::Json);
-            if is_analyze {
-                Ok(CommandSpec::Analyze {
+            match sub {
+                "analyze" => Ok(CommandSpec::Analyze {
                     input,
                     format,
                     strict,
-                })
-            } else {
-                Ok(CommandSpec::Sink {
+                }),
+                "spectral" => Ok(CommandSpec::Spectral {
                     input,
                     format,
                     strict,
-                })
+                }),
+                _ => Ok(CommandSpec::Sink {
+                    input,
+                    format,
+                    strict,
+                }),
             }
         }
         "rope" | "compare" => {
@@ -567,7 +581,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
         }
         _ => Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "unknown subcommand; expected analyze, rope, compare, or sink",
+            "unknown subcommand; expected analyze, rope, compare, spectral, or sink",
         )),
     }
 }
@@ -779,6 +793,46 @@ fn run() -> Result<u8, ProbeError> {
                     .map_err(map_emit_err)?,
                 OutputFormat::Table => {
                     write_compare_table(&mut stdout, &spec, &report).map_err(|_| {
+                        ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+                    })?;
+                }
+            }
+            stdout.flush().map_err(|_| {
+                ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+            })?;
+
+            if strict && anomalies {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "strict check failed: policy anomalies detected");
+                let _ = stderr.flush();
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        CommandSpec::Spectral {
+            input,
+            format,
+            strict,
+        } => {
+            let text = read_bounded_input(&input)?;
+            let dom = parse_json(&text)?;
+            drop(text);
+            let parsed = extract_spectral_input(dom)?;
+            let report = analyze_spectral(&parsed.spec)?;
+            let anomalies = report.strict_anomalies_detected;
+
+            let mut stdout = BufWriter::new(io::stdout().lock());
+            match format {
+                OutputFormat::Json => write_spectral_report_json(
+                    &mut stdout,
+                    parsed.name.as_deref(),
+                    &parsed.spec,
+                    &report,
+                )
+                .map_err(map_emit_err)?,
+                OutputFormat::Table => {
+                    write_spectral_table(&mut stdout, &parsed.spec, &report).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }

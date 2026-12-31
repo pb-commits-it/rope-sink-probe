@@ -2,6 +2,7 @@ use crate::compare::ComparisonReport;
 use crate::config::RopeSpec;
 use crate::rope::RopeReport;
 use crate::sink::SinkRowReport;
+use crate::spectral::{SpectralReport, SpectralSpec};
 use std::io;
 
 fn fmt_num(x: f64) -> String {
@@ -181,6 +182,70 @@ pub fn write_sink_table<W: io::Write>(w: &mut W, rows: &[SinkRowReport]) -> io::
             fmt_num(r.effective_support),
             r.top1_sink_flag,
             r.pos0_sink_flag
+        )?;
+    }
+    Ok(())
+}
+
+pub fn write_spectral_table<W: io::Write>(
+    w: &mut W,
+    spec: &SpectralSpec,
+    report: &SpectralReport,
+) -> io::Result<()> {
+    let method_w = report
+        .methods
+        .iter()
+        .map(|m| m.method.as_str().len())
+        .max()
+        .unwrap_or(12)
+        .max(12);
+    let divider_w = 126 + (method_w - 12);
+    writeln!(
+        w,
+        "Spectral Positional Collision & Energy Diagnostics (d={}, base={}, L_train={}, L_ext={}, lags={}, thresh={}, gain={})",
+        spec.rope.d,
+        fmt_num(spec.rope.base),
+        spec.rope.l_train,
+        spec.rope.l_ext,
+        report.lag_grid.len(),
+        fmt_num(spec.collision_threshold),
+        fmt_num(spec.rope_kernel_gain)
+    )?;
+    writeln!(
+        w,
+        "{:<method_w$} {:>6} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>8} {:>9}",
+        "method",
+        "excl",
+        "mean_k2",
+        "peak_sl",
+        "peak_lag",
+        "hi_band",
+        "mid_band",
+        "low_band",
+        "spec_rank",
+        "coll",
+        "sink_ind"
+    )?;
+    writeln!(w, "{}", "-".repeat(divider_w))?;
+    for m in &report.methods {
+        let peak_lag_s = match m.peak_sidelobe_lag {
+            Some(l) => l.to_string(),
+            None => "-".to_string(),
+        };
+        writeln!(
+            w,
+            "{:<method_w$} {:>6} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>8} {:>9}",
+            m.method.as_str(),
+            m.effective_mainlobe_radius,
+            fmt_num(m.mean_sq_kernel_energy),
+            fmt_num(m.peak_sidelobe_abs),
+            peak_lag_s,
+            fmt_num(m.high_freq_band_energy),
+            fmt_num(m.mid_freq_band_energy),
+            fmt_num(m.low_freq_band_energy),
+            fmt_num(m.effective_spectral_rank),
+            m.collision_lag_count,
+            m.sink_induced_rows
         )?;
     }
     Ok(())

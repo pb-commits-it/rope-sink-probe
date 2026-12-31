@@ -39,6 +39,14 @@ pub const MAX_LONGROPE_FACTOR: f64 = 1024.0;
 pub const DEFAULT_LOGIT_SCALE: f64 = 1.0;
 pub const DEFAULT_SINK_MASS_THRESHOLD: f64 = 0.50;
 pub const DEFAULT_SINK_NORM_ENTROPY_THRESHOLD: f64 = 0.50;
+pub const DEFAULT_SPECTRAL_LAG_SAMPLES: usize = 256;
+pub const MIN_SPECTRAL_LAG_SAMPLES: usize = 16;
+pub const MAX_SPECTRAL_LAG_SAMPLES: usize = 2048;
+pub const MIN_MAINLOBE_RADIUS: u64 = 1;
+pub const MAX_MAINLOBE_RADIUS: u64 = 64;
+pub const DEFAULT_COLLISION_THRESHOLD: f64 = 0.50;
+pub const DEFAULT_ROPE_KERNEL_GAIN: f64 = 1.0;
+pub const MAX_ROPE_KERNEL_GAIN: f64 = 64.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScalingMethod {

@@ -3,6 +3,10 @@ use crate::config::{finalize_output_f64, RopeSpec, ScalingMethod};
 use crate::error::ProbeError;
 use crate::rope::{BaseSpectrumPair, MethodPairReport, MethodReport, MethodSummary, RopeReport};
 use crate::sink::SinkRowReport;
+use crate::spectral::{
+    CoupledSinkRowReport, MethodSpectralReport, SpectralReport, SpectralSpec,
+    SPECTRAL_SCHEMA_VERSION,
+};
 use std::io;
 
 pub const REPORT_SCHEMA_VERSION: &str = "rope-sink-probe-report-v1";
@@ -506,6 +510,183 @@ pub fn write_compare_report_json<W: io::Write>(
     write_base_spectrum(w, &report.rope.base_spectrum)?;
     w.write_all(b",\"methods\":")?;
     write_methods(w, &report.rope.methods)?;
+    writeln!(
+        w,
+        ",\"strict_anomalies_detected\":{}}}",
+        report.strict_anomalies_detected
+    )?;
+    Ok(())
+}
+
+fn write_coupled_sink_row<W: io::Write>(
+    w: &mut W,
+    r: &CoupledSinkRowReport,
+) -> Result<(), EmitError> {
+    w.write_all(b"{\"row_id\":")?;
+    write_json_string(w, &r.row_id)?;
+    write!(
+        w,
+        ",\"row_len\":{},\"query_position\":{},\"baseline_pos0_mass\":",
+        r.row_len, r.query_position
+    )?;
+    write_json_f64(w, r.baseline_pos0_mass)?;
+    w.write_all(b",\"coupled_pos0_mass\":")?;
+    write_json_f64(w, r.coupled_pos0_mass)?;
+    w.write_all(b",\"delta_pos0_mass\":")?;
+    write_json_f64(w, r.delta_pos0_mass)?;
+    w.write_all(b",\"baseline_entropy_nats\":")?;
+    write_json_f64(w, r.baseline_entropy_nats)?;
+    w.write_all(b",\"coupled_entropy_nats\":")?;
+    write_json_f64(w, r.coupled_entropy_nats)?;
+    w.write_all(b",\"delta_entropy_nats\":")?;
+    write_json_f64(w, r.delta_entropy_nats)?;
+    w.write_all(b",\"sink_amplification_ratio\":")?;
+    match r.sink_amplification_ratio {
+        Some(ratio) => write_json_f64(w, ratio)?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b",\"baseline_hhi\":")?;
+    write_json_f64(w, r.baseline_hhi)?;
+    w.write_all(b",\"coupled_hhi\":")?;
+    write_json_f64(w, r.coupled_hhi)?;
+    w.write_all(b",\"baseline_renyi2_nats\":")?;
+    write_json_f64(w, r.baseline_renyi2_nats)?;
+    w.write_all(b",\"coupled_renyi2_nats\":")?;
+    write_json_f64(w, r.coupled_renyi2_nats)?;
+    w.write_all(b",\"baseline_top1_top2_logit_gap\":")?;
+    write_json_f64(w, r.baseline_top1_top2_logit_gap)?;
+    w.write_all(b",\"coupled_top1_top2_logit_gap\":")?;
+    write_json_f64(w, r.coupled_top1_top2_logit_gap)?;
+    write!(
+        w,
+        ",\"baseline_top1_sink_flag\":{},\"baseline_pos0_sink_flag\":{},\"coupled_pos0_sink_flag\":{},\"sink_induced_flag\":{}}}",
+        r.baseline_top1_sink_flag,
+        r.baseline_pos0_sink_flag,
+        r.coupled_pos0_sink_flag,
+        r.sink_induced_flag
+    )?;
+    Ok(())
+}
+
+fn write_lag_kernel_pairs<W: io::Write>(w: &mut W, pairs: &[(u64, f64)]) -> Result<(), EmitError> {
+    w.write_all(b"[")?;
+    for (idx, &(lag, val)) in pairs.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write!(w, "{{\"lag\":{lag},\"kernel_value\":")?;
+        write_json_f64(w, val)?;
+        w.write_all(b"}")?;
+    }
+    w.write_all(b"]")?;
+    Ok(())
+}
+
+fn write_method_spectral<W: io::Write>(
+    w: &mut W,
+    m: &MethodSpectralReport,
+) -> Result<(), EmitError> {
+    w.write_all(b"{\"method\":")?;
+    write_json_string(w, m.method.as_str())?;
+    write!(
+        w,
+        ",\"lag_count\":{},\"effective_mainlobe_radius\":{},\"mean_sq_kernel_energy\":",
+        m.lag_count, m.effective_mainlobe_radius
+    )?;
+    write_json_f64(w, m.mean_sq_kernel_energy)?;
+    w.write_all(b",\"peak_sidelobe_abs\":")?;
+    write_json_f64(w, m.peak_sidelobe_abs)?;
+    w.write_all(b",\"peak_sidelobe_lag\":")?;
+    match m.peak_sidelobe_lag {
+        Some(lag) => write!(w, "{lag}")?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b",\"high_freq_band_energy\":")?;
+    write_json_f64(w, m.high_freq_band_energy)?;
+    w.write_all(b",\"mid_freq_band_energy\":")?;
+    write_json_f64(w, m.mid_freq_band_energy)?;
+    w.write_all(b",\"low_freq_band_energy\":")?;
+    write_json_f64(w, m.low_freq_band_energy)?;
+    w.write_all(b",\"effective_spectral_rank\":")?;
+    write_json_f64(w, m.effective_spectral_rank)?;
+    write!(w, ",\"collision_lag_count\":{}", m.collision_lag_count)?;
+    w.write_all(b",\"top_collision_lags\":")?;
+    write_lag_kernel_pairs(w, &m.top_collision_lags)?;
+    w.write_all(b",\"sampled_curve\":")?;
+    write_lag_kernel_pairs(w, &m.sampled_curve)?;
+    write!(
+        w,
+        ",\"sink_induced_rows\":{},\"coupled_sink_rows\":[",
+        m.sink_induced_rows
+    )?;
+    for (idx, row) in m.coupled_sink_rows.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_coupled_sink_row(w, row)?;
+    }
+    w.write_all(b"]}")?;
+    Ok(())
+}
+
+pub fn write_spectral_report_json<W: io::Write>(
+    w: &mut W,
+    name: Option<&str>,
+    spec: &SpectralSpec,
+    report: &SpectralReport,
+) -> Result<(), EmitError> {
+    w.write_all(b"{\"schema_version\":")?;
+    write_json_string(w, SPECTRAL_SCHEMA_VERSION)?;
+    w.write_all(b",\"mode\":\"spectral\"")?;
+    if let Some(n) = name {
+        w.write_all(b",\"name\":")?;
+        write_json_string(w, n)?;
+    }
+    w.write_all(b",\"config\":")?;
+    write_rope_config(w, &spec.rope, report.rope.extension_factor)?;
+    write!(
+        w,
+        ",\"spectral_config\":{{\"lag_samples\":{}",
+        spec.lag_samples
+    )?;
+    w.write_all(b",\"mainlobe_radius\":")?;
+    match spec.mainlobe_radius {
+        Some(r) => write!(w, "{r}")?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b",\"collision_threshold\":")?;
+    write_json_f64(w, spec.collision_threshold)?;
+    w.write_all(b",\"rope_kernel_gain\":")?;
+    write_json_f64(w, spec.rope_kernel_gain)?;
+    w.write_all(b",\"query_position\":")?;
+    match spec.query_position {
+        Some(q) => write!(w, "{q}")?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b"},\"lag_grid\":[")?;
+    for (idx, &lag) in report.lag_grid.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write!(w, "{lag}")?;
+    }
+    w.write_all(b"],\"spectral_methods\":{")?;
+    for (idx, m) in report.methods.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_json_string(w, m.method.as_str())?;
+        w.write_all(b":")?;
+        write_method_spectral(w, m)?;
+    }
+    w.write_all(b"},\"base_spectrum\":")?;
+    write_base_spectrum(w, &report.rope.base_spectrum)?;
+    w.write_all(b",\"methods\":")?;
+    write_methods(w, &report.rope.methods)?;
+    if !report.baseline_sink_rows.is_empty() {
+        w.write_all(b",\"baseline_sink_rows\":")?;
+        write_sink_rows(w, &report.baseline_sink_rows)?;
+    }
     writeln!(
         w,
         ",\"strict_anomalies_detected\":{}}}",

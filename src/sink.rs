@@ -1,5 +1,5 @@
-use crate::config::{finalize_output_f64, LogitRowSpec};
-use crate::error::ProbeError;
+use crate::config::{finalize_output_f64, validate_input_f64, LogitRowSpec};
+use crate::error::{ErrorCode, ProbeError};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SinkRowReport {
@@ -24,6 +24,46 @@ pub struct SinkRowReport {
     pub pos0_sink_flag: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct SinkSpectralMetrics {
+    pub hhi_concentration: f64,
+    pub renyi2_entropy_nats: f64,
+    pub top1_top2_logit_gap: f64,
+}
+
+/// Computes HHI concentration, Renyi-2 entropy, and scaled top1-top2 logit gap
+/// from an analyzed sink row and its finalized scaled logits.
+pub fn compute_sink_spectral_metrics(
+    row: &SinkRowReport,
+    scaled_logits: &[f64],
+) -> Result<SinkSpectralMetrics, ProbeError> {
+    let n = row.row_len;
+    let raw_hhi: f64 = row.probabilities.iter().map(|&p| p * p).sum();
+    let min_hhi = 1.0 / (n as f64);
+    let hhi_concentration = finalize_output_f64(raw_hhi.clamp(min_hhi, 1.0))?;
+    let renyi2_entropy_nats =
+        finalize_output_f64((-hhi_concentration.ln()).clamp(0.0, row.max_entropy_nats))?;
+
+    let top1_top2_logit_gap = if n <= 1 || scaled_logits.len() != n {
+        0.0
+    } else {
+        let top1_val = scaled_logits[row.top1_index];
+        let mut second_max = f64::NEG_INFINITY;
+        for (idx, &val) in scaled_logits.iter().enumerate() {
+            if idx != row.top1_index && val > second_max {
+                second_max = val;
+            }
+        }
+        finalize_output_f64((top1_val - second_max).max(0.0))?
+    };
+
+    Ok(SinkSpectralMetrics {
+        hhi_concentration,
+        renyi2_entropy_nats,
+        top1_top2_logit_gap,
+    })
+}
+
 /// Computes max-shifted ln_1p(S_rest) softmax and attention-sink metrics.
 /// Flushes subnormal scaled logits, intermediates, and outputs to +0.0,
 /// and clamps entropy, normalized_entropy, and effective_support to exact mathematical bounds.
@@ -35,6 +75,36 @@ pub fn analyze_sink_row(spec: &LogitRowSpec) -> Result<SinkRowReport, ProbeError
     for &z in &spec.logits {
         w.push(finalize_output_f64(spec.logit_scale * z)?);
     }
+    analyze_scaled_logits(spec, w)
+}
+
+/// Computes max-shifted ln_1p(S_rest) softmax and attention-sink metrics with an additive
+/// per-key positional logit bias `w_j = finalize_output_f64(logit_scale * z_j + positional_bias[j])`.
+pub fn analyze_sink_row_with_bias(
+    spec: &LogitRowSpec,
+    positional_bias: &[f64],
+) -> Result<SinkRowReport, ProbeError> {
+    spec.validate()?;
+    let n = spec.logits.len();
+    if positional_bias.len() != n {
+        return Err(ProbeError::new(
+            ErrorCode::InvalidSpectralParams,
+            "positional bias length must match logit row length",
+        ));
+    }
+    let mut w = Vec::with_capacity(n);
+    for (&z, &b) in spec.logits.iter().zip(positional_bias.iter()) {
+        let b = validate_input_f64(b)?;
+        w.push(finalize_output_f64(spec.logit_scale * z + b)?);
+    }
+    analyze_scaled_logits(spec, w)
+}
+
+fn analyze_scaled_logits(
+    spec: &LogitRowSpec,
+    mut w: Vec<f64>,
+) -> Result<SinkRowReport, ProbeError> {
+    let n = w.len();
 
     let mut top1_index = 0_usize;
     for idx in 1..n {

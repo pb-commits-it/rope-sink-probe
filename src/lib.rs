@@ -9,4 +9,5 @@ pub mod json_emit;
 pub mod json_parse;
 pub mod rope;
 pub mod sink;
+pub mod spectral;
 pub mod table_emit;
