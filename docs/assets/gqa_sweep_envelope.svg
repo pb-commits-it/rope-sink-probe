@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+<title>GQA Context-Extension Safe Envelope &amp; KV-Cache Scaling</title>
+<rect x="0.00" y="0.00" width="960.00" height="540.00" fill="#ffffff"/>
+<rect x="12.00" y="10.00" width="936.00" height="520.00" rx="8.00" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.00"/>
+<text x="28.00" y="34.00" font-family="monospace" font-size="15.00" font-weight="bold" fill="#0f172a">GQA Context-Extension Safe Envelope &amp; KV-Cache Scaling</text>
+<text x="28.00" y="52.00" font-family="monospace" font-size="11.00" fill="#475569">d=128 | L_train=8192 | topology=gqa (Q=32, KV=8, layers=32) | passing=54/105</text>
+<line x1="28.00" y1="68.00" x2="42.00" y2="68.00" stroke="#475569" stroke-width="2.50"/>
+<text x="46.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">unscaled</text>
+<line x1="154.00" y1="68.00" x2="168.00" y2="68.00" stroke="#dc2626" stroke-width="2.50"/>
+<text x="172.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">linear_pi</text>
+<line x1="280.00" y1="68.00" x2="294.00" y2="68.00" stroke="#2563eb" stroke-width="2.50"/>
+<text x="298.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">ntk_aware</text>
+<line x1="406.00" y1="68.00" x2="420.00" y2="68.00" stroke="#059669" stroke-width="2.50"/>
+<text x="424.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">yarn</text>
+<line x1="532.00" y1="68.00" x2="546.00" y2="68.00" stroke="#d97706" stroke-width="2.50"/>
+<text x="550.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">llama3_smooth</text>
+<line x1="658.00" y1="68.00" x2="672.00" y2="68.00" stroke="#7c3aed" stroke-width="2.50"/>
+<text x="676.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">dynamic_ntk</text>
+<line x1="784.00" y1="68.00" x2="798.00" y2="68.00" stroke="#0891b2" stroke-width="2.50"/>
+<text x="802.00" y="72.00" font-family="monospace" font-size="10.00" fill="#1e293b">longrope</text>
+<rect x="88.00" y="92.00" width="836.00" height="198.00" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.00"/>
+<text x="96.00" y="107.00" font-family="monospace" font-size="11.00" font-weight="bold" fill="#0f172a">Panel A: Best Usable Band Fraction vs Context Length L_ext (filled=pass, ring=fail)</text>
+<line x1="88.00" y1="290.00" x2="924.00" y2="290.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="293.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">0.00</text>
+<line x1="88.00" y1="245.00" x2="924.00" y2="245.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="248.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">0.25</text>
+<line x1="88.00" y1="200.00" x2="924.00" y2="200.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="203.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">0.50</text>
+<line x1="88.00" y1="155.00" x2="924.00" y2="155.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="158.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">0.75</text>
+<line x1="88.00" y1="110.00" x2="924.00" y2="110.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="113.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">1.00</text>
+<polyline fill="none" stroke="#475569" stroke-width="1.80" points="104.00,239.38 305.00,239.38 506.00,239.38 707.00,239.38 908.00,239.38"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#475569" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="239.38" r="4.00" fill="#ffffff" stroke="#475569" stroke-width="1.80"/>
+<circle cx="506.00" cy="239.38" r="4.00" fill="#ffffff" stroke="#475569" stroke-width="1.80"/>
+<circle cx="707.00" cy="239.38" r="4.00" fill="#ffffff" stroke="#475569" stroke-width="1.80"/>
+<circle cx="908.00" cy="239.38" r="4.00" fill="#ffffff" stroke="#475569" stroke-width="1.80"/>
+<polyline fill="none" stroke="#dc2626" stroke-width="1.80" points="104.00,239.38 305.00,253.44 506.00,267.50 707.00,278.75 908.00,290.00"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#dc2626" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="253.44" r="4.00" fill="#ffffff" stroke="#dc2626" stroke-width="1.80"/>
+<circle cx="506.00" cy="267.50" r="4.00" fill="#ffffff" stroke="#dc2626" stroke-width="1.80"/>
+<circle cx="707.00" cy="278.75" r="4.00" fill="#ffffff" stroke="#dc2626" stroke-width="1.80"/>
+<circle cx="908.00" cy="290.00" r="4.00" fill="#ffffff" stroke="#dc2626" stroke-width="1.80"/>
+<polyline fill="none" stroke="#2563eb" stroke-width="1.80" points="104.00,239.38 305.00,242.19 506.00,245.00 707.00,247.81 908.00,250.62"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#2563eb" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="242.19" r="4.00" fill="#ffffff" stroke="#2563eb" stroke-width="1.80"/>
+<circle cx="506.00" cy="245.00" r="4.00" fill="#ffffff" stroke="#2563eb" stroke-width="1.80"/>
+<circle cx="707.00" cy="247.81" r="4.00" fill="#ffffff" stroke="#2563eb" stroke-width="1.80"/>
+<circle cx="908.00" cy="250.62" r="4.00" fill="#ffffff" stroke="#2563eb" stroke-width="1.80"/>
+<polyline fill="none" stroke="#059669" stroke-width="1.80" points="104.00,239.38 305.00,239.38 506.00,239.38 707.00,239.38 908.00,239.38"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#059669" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="239.38" r="4.00" fill="#059669" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="506.00" cy="239.38" r="4.00" fill="#059669" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="707.00" cy="239.38" r="4.00" fill="#059669" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="908.00" cy="239.38" r="4.00" fill="#059669" stroke="#ffffff" stroke-width="1.00"/>
+<polyline fill="none" stroke="#d97706" stroke-width="1.80" points="104.00,239.38 305.00,239.38 506.00,239.38 707.00,239.38 908.00,239.38"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#d97706" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="239.38" r="4.00" fill="#d97706" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="506.00" cy="239.38" r="4.00" fill="#d97706" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="707.00" cy="239.38" r="4.00" fill="#d97706" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="908.00" cy="239.38" r="4.00" fill="#ffffff" stroke="#d97706" stroke-width="1.80"/>
+<polyline fill="none" stroke="#7c3aed" stroke-width="1.80" points="104.00,239.38 305.00,245.00 506.00,247.81 707.00,250.62 908.00,253.44"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#7c3aed" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="245.00" r="4.00" fill="#ffffff" stroke="#7c3aed" stroke-width="1.80"/>
+<circle cx="506.00" cy="247.81" r="4.00" fill="#ffffff" stroke="#7c3aed" stroke-width="1.80"/>
+<circle cx="707.00" cy="250.62" r="4.00" fill="#ffffff" stroke="#7c3aed" stroke-width="1.80"/>
+<circle cx="908.00" cy="253.44" r="4.00" fill="#ffffff" stroke="#7c3aed" stroke-width="1.80"/>
+<polyline fill="none" stroke="#0891b2" stroke-width="1.80" points="104.00,239.38 305.00,239.38 506.00,239.38 707.00,239.38 908.00,239.38"/>
+<circle cx="104.00" cy="239.38" r="4.00" fill="#0891b2" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="305.00" cy="239.38" r="4.00" fill="#0891b2" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="506.00" cy="239.38" r="4.00" fill="#0891b2" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="707.00" cy="239.38" r="4.00" fill="#0891b2" stroke="#ffffff" stroke-width="1.00"/>
+<circle cx="908.00" cy="239.38" r="4.00" fill="#0891b2" stroke="#ffffff" stroke-width="1.00"/>
+<rect x="88.00" y="318.00" width="836.00" height="168.00" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.00"/>
+<text x="96.00" y="333.00" font-family="monospace" font-size="11.00" font-weight="bold" fill="#0f172a">Panel B: KV-Cache Footprint (MiB) vs Context Length L_ext</text>
+<line x1="88.00" y1="486.00" x2="924.00" y2="486.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="489.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">0.00</text>
+<line x1="88.00" y1="449.00" x2="924.00" y2="449.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="452.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">4505.60</text>
+<line x1="88.00" y1="412.00" x2="924.00" y2="412.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="415.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">9011.20</text>
+<line x1="88.00" y1="375.00" x2="924.00" y2="375.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="378.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">13516.80</text>
+<line x1="88.00" y1="338.00" x2="924.00" y2="338.00" stroke="#e2e8f0" stroke-width="0.75"/>
+<text x="82.00" y="341.50" text-anchor="end" font-family="monospace" font-size="9.50" fill="#64748b">18022.40</text>
+<polyline fill="none" stroke="#0f172a" stroke-width="2.00" points="104.00,477.59 305.00,469.18 506.00,452.36 707.00,418.73 908.00,351.45"/>
+<circle cx="104.00" cy="477.59" r="3.50" fill="#0f172a"/>
+<text x="104.00" y="504.00" text-anchor="middle" font-family="monospace" font-size="9.50" fill="#334155">8192</text>
+<circle cx="305.00" cy="469.18" r="3.50" fill="#0f172a"/>
+<text x="305.00" y="504.00" text-anchor="middle" font-family="monospace" font-size="9.50" fill="#334155">16384</text>
+<circle cx="506.00" cy="452.36" r="3.50" fill="#0f172a"/>
+<text x="506.00" y="504.00" text-anchor="middle" font-family="monospace" font-size="9.50" fill="#334155">32768</text>
+<circle cx="707.00" cy="418.73" r="3.50" fill="#0f172a"/>
+<text x="707.00" y="504.00" text-anchor="middle" font-family="monospace" font-size="9.50" fill="#334155">65536</text>
+<circle cx="908.00" cy="351.45" r="3.50" fill="#0f172a"/>
+<text x="908.00" y="504.00" text-anchor="middle" font-family="monospace" font-size="9.50" fill="#334155">131072</text>
+<text x="506.00" y="522.00" text-anchor="middle" font-family="monospace" font-size="10.50" fill="#334155">Target Context Length L_ext (log2 scale)</text>
+</svg>
