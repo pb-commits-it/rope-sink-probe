@@ -25,6 +25,17 @@ pub const DEFAULT_ALPHA: f64 = 1.0;
 pub const DEFAULT_BETA: f64 = 32.0;
 pub const DEFAULT_MIN_PHASE_SEP: f64 = 0.08;
 pub const DEFAULT_POSITION_STRIDE: u32 = 1;
+pub const DEFAULT_LLAMA3_LOW_FREQ_FACTOR: f64 = 1.0;
+pub const DEFAULT_LLAMA3_HIGH_FREQ_FACTOR: f64 = 4.0;
+pub const MAX_LLAMA3_FREQ_FACTOR: f64 = 1e6;
+pub const MIN_LLAMA3_BAND_WIDTH: f64 = 1e-9;
+pub const MIN_LLAMA3_FACTOR: f64 = 1.0;
+pub const MAX_LLAMA3_FACTOR: f64 = 1024.0;
+pub const DEFAULT_DYNAMIC_NTK_ALPHA: f64 = 2.0;
+pub const MIN_DYNAMIC_NTK_ALPHA: f64 = 1.0;
+pub const MAX_DYNAMIC_NTK_ALPHA: f64 = 16.0;
+pub const MIN_LONGROPE_FACTOR: f64 = 1.0;
+pub const MAX_LONGROPE_FACTOR: f64 = 1024.0;
 pub const DEFAULT_LOGIT_SCALE: f64 = 1.0;
 pub const DEFAULT_SINK_MASS_THRESHOLD: f64 = 0.50;
 pub const DEFAULT_SINK_NORM_ENTROPY_THRESHOLD: f64 = 0.50;
@@ -35,6 +46,9 @@ pub enum ScalingMethod {
     LinearPi,
     NtkAware,
     Yarn,
+    Llama3Smooth,
+    DynamicNtk,
+    LongRope,
 }
 
 impl ScalingMethod {
@@ -44,6 +58,21 @@ impl ScalingMethod {
             Self::LinearPi => "linear_pi",
             Self::NtkAware => "ntk_aware",
             Self::Yarn => "yarn",
+            Self::Llama3Smooth => "llama3_smooth",
+            Self::DynamicNtk => "dynamic_ntk",
+            Self::LongRope => "longrope",
+        }
+    }
+
+    pub const fn canonical_index(self) -> usize {
+        match self {
+            Self::Unscaled => 0,
+            Self::LinearPi => 1,
+            Self::NtkAware => 2,
+            Self::Yarn => 3,
+            Self::Llama3Smooth => 4,
+            Self::DynamicNtk => 5,
+            Self::LongRope => 6,
         }
     }
 
@@ -53,15 +82,40 @@ impl ScalingMethod {
             "linear_pi" => Ok(Self::LinearPi),
             "ntk_aware" => Ok(Self::NtkAware),
             "yarn" => Ok(Self::Yarn),
+            "llama3_smooth" => Ok(Self::Llama3Smooth),
+            "dynamic_ntk" => Ok(Self::DynamicNtk),
+            "longrope" => Ok(Self::LongRope),
             _ => Err(ProbeError::new(
                 ErrorCode::InvalidMethods,
-                "unknown scaling method; expected one of unscaled, linear_pi, ntk_aware, yarn",
+                "unknown scaling method; expected one of unscaled, linear_pi, ntk_aware, yarn, llama3_smooth, dynamic_ntk, longrope",
             )),
         }
     }
 
     pub fn all_default() -> Vec<Self> {
         vec![Self::Unscaled, Self::LinearPi, Self::NtkAware, Self::Yarn]
+    }
+
+    pub fn all_v02() -> Vec<Self> {
+        vec![
+            Self::Unscaled,
+            Self::LinearPi,
+            Self::NtkAware,
+            Self::Yarn,
+            Self::Llama3Smooth,
+            Self::DynamicNtk,
+            Self::LongRope,
+        ]
+    }
+
+    pub fn all_non_ntk_v02() -> Vec<Self> {
+        vec![
+            Self::Unscaled,
+            Self::LinearPi,
+            Self::Yarn,
+            Self::Llama3Smooth,
+            Self::LongRope,
+        ]
     }
 }
 
@@ -82,6 +136,23 @@ impl YarnBand {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Llama3Band {
+    HighFreqUnscaled,
+    MidFreqSmooth,
+    LowFreqScaled,
+}
+
+impl Llama3Band {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::HighFreqUnscaled => "high_freq_unscaled",
+            Self::MidFreqSmooth => "mid_freq_smooth",
+            Self::LowFreqScaled => "low_freq_scaled",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RopeSpec {
     pub d: u32,
@@ -93,6 +164,11 @@ pub struct RopeSpec {
     pub min_phase_sep: f64,
     pub position_stride: u32,
     pub methods: Vec<ScalingMethod>,
+    pub llama3_low_freq_factor: f64,
+    pub llama3_high_freq_factor: f64,
+    pub llama3_factor: Option<f64>,
+    pub dynamic_ntk_alpha: f64,
+    pub longrope_factors: Option<Vec<f64>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -297,17 +373,20 @@ pub fn validate_methods_list(methods: &[ScalingMethod]) -> Result<(), ProbeError
 
 impl RopeSpec {
     /// Strict first-failure validation precedence:
-    /// 1. d range [2, 4096] -> HEAD_DIM_OUT_OF_RANGE (N-02, N-03)
-    /// 2. d even -> INVALID_HEAD_DIM_ODD (N-01)
+    /// 1. d range [2, 4096] -> HEAD_DIM_OUT_OF_RANGE
+    /// 2. d even -> INVALID_HEAD_DIM_ODD
     /// 3. methods non-empty & unique -> INVALID_METHODS
-    /// 4. ntk_aware requires d >= 4 -> NTK_REQUIRES_HEAD_DIM_AT_LEAST_4 (N-04)
-    /// 5. base finite/non-subnormal and (1.0, 1e12] -> BASE_OUT_OF_RANGE (N-05, N-06)
-    /// 6. l_train in [2, 2^24] and l_ext in [2, 2^26] -> CONTEXT_LEN_OUT_OF_RANGE (N-09, N-10)
-    /// 7. l_ext >= l_train -> CONTEXT_CONTRACTION_UNSUPPORTED (N-07)
-    /// 8. s = l_ext / l_train <= 1024 -> EXTENSION_FACTOR_OUT_OF_RANGE (N-08)
-    /// 9. alpha/beta unconditionally validated: 0 <= alpha < beta <= 1e6, beta - alpha >= 1e-9 -> INVALID_YARN_RAMP_BOUNDS (N-11, N-12)
+    /// 4. ntk_aware or dynamic_ntk requires d >= 4 -> NTK_REQUIRES_HEAD_DIM_AT_LEAST_4
+    /// 5. base finite/non-subnormal and (1.0, 1e12] -> BASE_OUT_OF_RANGE
+    /// 6. l_train in [2, 2^24] and l_ext in [2, 2^26] -> CONTEXT_LEN_OUT_OF_RANGE
+    /// 7. l_ext >= l_train -> CONTEXT_CONTRACTION_UNSUPPORTED
+    /// 8. s = l_ext / l_train <= 1024 -> EXTENSION_FACTOR_OUT_OF_RANGE
+    /// 9. alpha/beta unconditionally validated -> INVALID_YARN_RAMP_BOUNDS
     /// 10. min_phase_sep in [1e-12, PI] -> MIN_PHASE_SEP_OUT_OF_RANGE
-    /// 11. position_stride in [1, 64] -> STRIDE_OUT_OF_RANGE (N-13)
+    /// 11. position_stride in [1, 64] -> STRIDE_OUT_OF_RANGE
+    /// 12. llama3 bounds & optional llama3_factor unconditionally validated -> INVALID_LLAMA3_BOUNDS
+    /// 13. dynamic_ntk_alpha unconditionally validated -> INVALID_DYNAMIC_NTK_ALPHA
+    /// 14. optional longrope_factors unconditionally validated -> INVALID_LONGROPE_FACTORS
     pub fn validate(&self) -> Result<(), ProbeError> {
         if self.d < 2 || self.d > MAX_HEAD_DIM {
             return Err(ProbeError::new(
@@ -324,10 +403,13 @@ impl RopeSpec {
         validate_methods_list(&self.methods)?;
 
         #[cfg(not(feature = "mutant-d08"))]
-        if self.methods.contains(&ScalingMethod::NtkAware) && self.d < 4 {
+        if (self.methods.contains(&ScalingMethod::NtkAware)
+            || self.methods.contains(&ScalingMethod::DynamicNtk))
+            && self.d < 4
+        {
             return Err(ProbeError::new(
                 ErrorCode::NtkRequiresHeadDimAtLeast4,
-                "ntk_aware scaling requires head dimension d >= 4",
+                "ntk_aware and dynamic_ntk scaling require head dimension d >= 4",
             ));
         }
 
@@ -389,6 +471,58 @@ impl RopeSpec {
                 ErrorCode::StrideOutOfRange,
                 "position_stride must be in 1..=64",
             ));
+        }
+
+        // Always validate Llama-3 smooth bounds and optional factor.
+        let low = validate_input_f64(self.llama3_low_freq_factor)?;
+        let high = validate_input_f64(self.llama3_high_freq_factor)?;
+        if !(low > 0.0
+            && high <= MAX_LLAMA3_FREQ_FACTOR
+            && low < high
+            && (high - low) >= MIN_LLAMA3_BAND_WIDTH)
+        {
+            return Err(ProbeError::new(
+                ErrorCode::InvalidLlama3Bounds,
+                "Llama-3 smooth factors must satisfy 0.0 < low < high <= 1e6 and (high - low) >= 1e-9",
+            ));
+        }
+        if let Some(factor) = self.llama3_factor {
+            let factor = validate_input_f64(factor)?;
+            if !(MIN_LLAMA3_FACTOR..=MAX_LLAMA3_FACTOR).contains(&factor) {
+                return Err(ProbeError::new(
+                    ErrorCode::InvalidLlama3Bounds,
+                    "llama3_factor must satisfy 1.0 <= llama3_factor <= 1024.0",
+                ));
+            }
+        }
+
+        // Always validate Dynamic NTK alpha.
+        let dyn_alpha = validate_input_f64(self.dynamic_ntk_alpha)?;
+        if !(MIN_DYNAMIC_NTK_ALPHA..=MAX_DYNAMIC_NTK_ALPHA).contains(&dyn_alpha) {
+            return Err(ProbeError::new(
+                ErrorCode::InvalidDynamicNtkAlpha,
+                "dynamic_ntk_alpha must satisfy 1.0 <= dynamic_ntk_alpha <= 16.0",
+            ));
+        }
+
+        // Always validate explicit LongRoPE per-pair factors when provided.
+        if let Some(ref factors) = self.longrope_factors {
+            let expected_len = (self.d / 2) as usize;
+            if factors.len() != expected_len {
+                return Err(ProbeError::new(
+                    ErrorCode::InvalidLongRopeFactors,
+                    "longrope_factors length must equal d / 2",
+                ));
+            }
+            for &factor in factors {
+                let factor = validate_input_f64(factor)?;
+                if !(MIN_LONGROPE_FACTOR..=MAX_LONGROPE_FACTOR).contains(&factor) {
+                    return Err(ProbeError::new(
+                        ErrorCode::InvalidLongRopeFactors,
+                        "every longrope_factors entry must satisfy 1.0 <= f <= 1024.0",
+                    ));
+                }
+            }
         }
 
         Ok(())

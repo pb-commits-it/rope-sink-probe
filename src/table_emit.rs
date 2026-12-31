@@ -1,3 +1,4 @@
+use crate::compare::ComparisonReport;
 use crate::config::RopeSpec;
 use crate::rope::RopeReport;
 use crate::sink::SinkRowReport;
@@ -47,9 +48,17 @@ pub fn write_rope_table<W: io::Write>(
         spec.position_stride,
         fmt_num(spec.min_phase_sep)
     )?;
+    let method_w = rope
+        .methods
+        .iter()
+        .map(|m| m.method.as_str().len())
+        .max()
+        .unwrap_or(12)
+        .max(12);
+    let divider_w = 118 + (method_w - 12);
     writeln!(
         w,
-        "{:<12} {:>12} {:>12} {:>10} {:>10} {:>8} {:<16} {:<16} {:<12}",
+        "{:<method_w$} {:>12} {:>12} {:>10} {:>10} {:>8} {:<16} {:<16} {:<12}",
         "method",
         "max_dphi",
         "min_dphi",
@@ -60,12 +69,12 @@ pub fn write_rope_table<W: io::Write>(
         "collapse_pairs",
         "nyq_pairs"
     )?;
-    writeln!(w, "{}", "-".repeat(118))?;
+    writeln!(w, "{}", "-".repeat(divider_w))?;
     for m in &rope.methods {
         let s = &m.summary;
         writeln!(
             w,
-            "{:<12} {:>12} {:>12} {:>10} {:>10} {:>8} {:<16} {:<16} {:<12}",
+            "{:<method_w$} {:>12} {:>12} {:>10} {:>10} {:>8} {:<16} {:<16} {:<12}",
             m.method.as_str(),
             fmt_num(s.max_delta_phi),
             fmt_num(s.min_delta_phi),
@@ -75,6 +84,67 @@ pub fn write_rope_table<W: io::Write>(
             fmt_pairs(&s.ood_phase_extrapolated_pairs),
             fmt_pairs(&s.compression_induced_collapse_pairs),
             fmt_pairs(&s.nyquist_aliased_pairs)
+        )?;
+    }
+    Ok(())
+}
+
+pub fn write_compare_table<W: io::Write>(
+    w: &mut W,
+    spec: &RopeSpec,
+    report: &ComparisonReport,
+) -> io::Result<()> {
+    let method_w = report
+        .ranked_methods
+        .iter()
+        .map(|c| c.method.as_str().len())
+        .max()
+        .unwrap_or(12)
+        .max(12);
+    let divider_w = 114 + (method_w - 12);
+    writeln!(
+        w,
+        "RoPE Comparative Ranking (d={}, base={}, L_train={}, L_ext={}, s={}, ref={})",
+        spec.d,
+        fmt_num(spec.base),
+        spec.l_train,
+        spec.l_ext,
+        fmt_num(report.rope.extension_factor),
+        report.reference_method.as_str()
+    )?;
+    writeln!(
+        w,
+        "{:>4} {:<method_w$} {:>6} {:>6} {:>5} {:>5} {:>5} {:>10} {:>10} {:>10} {:>10} {:>11}",
+        "rank",
+        "method",
+        "pareto",
+        "clean",
+        "ood",
+        "col",
+        "nyq",
+        "usable",
+        "max_ood_r",
+        "max_comp",
+        "gmean_cmp",
+        "d_usable"
+    )?;
+    writeln!(w, "{}", "-".repeat(divider_w))?;
+    for c in &report.ranked_methods {
+        writeln!(
+            w,
+            "{:>4} {:<method_w$} {:>6} {:>6} {:>5} {:>5} {:>5} {:>10} {:>10} {:>10} {:>10} {:>11}",
+            c.rank,
+            c.method.as_str(),
+            c.pareto_optimal,
+            c.policy_clean,
+            c.ood_pair_count,
+            c.collapse_pair_count,
+            c.nyquist_pair_count,
+            fmt_num(c.usable_band_fraction),
+            fmt_num(c.max_ood_phase_excursion_ratio),
+            fmt_num(c.max_compression_ratio),
+            fmt_num(c.geometric_mean_compression_ratio),
+            fmt_num(c.delta_usable_band_fraction_vs_ref)
         )?;
     }
     Ok(())

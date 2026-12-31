@@ -5,7 +5,10 @@ use common::{
     load_frozen_fixtures, parse_strict_output_json, repo_root, run_cli, sha256_hex, to_json_string,
     FloatTolContext, TJson, FROZEN_FIXTURES_SHA256,
 };
-use rope_sink_probe::config::{LogitRowSpec, RopeSpec, ScalingMethod};
+use rope_sink_probe::config::{
+    LogitRowSpec, RopeSpec, ScalingMethod, DEFAULT_DYNAMIC_NTK_ALPHA,
+    DEFAULT_LLAMA3_HIGH_FREQ_FACTOR, DEFAULT_LLAMA3_LOW_FREQ_FACTOR,
+};
 use rope_sink_probe::rope::analyze_rope;
 use rope_sink_probe::sink::analyze_sink_row;
 
@@ -476,6 +479,11 @@ fn folded_alias_rad_cap_corner_exact() {
         min_phase_sep: 0.08,
         position_stride: 1,
         methods: vec![ScalingMethod::LinearPi],
+        llama3_low_freq_factor: DEFAULT_LLAMA3_LOW_FREQ_FACTOR,
+        llama3_high_freq_factor: DEFAULT_LLAMA3_HIGH_FREQ_FACTOR,
+        llama3_factor: None,
+        dynamic_ntk_alpha: DEFAULT_DYNAMIC_NTK_ALPHA,
+        longrope_factors: None,
     };
     let rep = analyze_rope(&spec).expect("cap-corner rope");
     let last = rep.methods[0].pairs.last().expect("pair 2047");

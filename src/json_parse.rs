@@ -1,6 +1,7 @@
 use crate::config::{
     parse_strict_f64, parse_strict_u64, validate_identifier, validate_methods_list, LogitRowSpec,
-    RopeSpec, ScalingMethod, DEFAULT_ALPHA, DEFAULT_BETA, DEFAULT_LOGIT_SCALE,
+    RopeSpec, ScalingMethod, DEFAULT_ALPHA, DEFAULT_BETA, DEFAULT_DYNAMIC_NTK_ALPHA,
+    DEFAULT_LLAMA3_HIGH_FREQ_FACTOR, DEFAULT_LLAMA3_LOW_FREQ_FACTOR, DEFAULT_LOGIT_SCALE,
     DEFAULT_MIN_PHASE_SEP, DEFAULT_POSITION_STRIDE, DEFAULT_SINK_MASS_THRESHOLD,
     DEFAULT_SINK_NORM_ENTROPY_THRESHOLD, MAX_JSON_DEPTH, MAX_JSON_OBJECT_KEYS,
     MAX_JSON_STRING_BYTES, MAX_SINK_ROWS,
@@ -29,6 +30,12 @@ pub struct AnalyzeInput {
 pub struct SinkInput {
     pub name: Option<String>,
     pub rows: Vec<LogitRowSpec>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareInput {
+    pub name: Option<String>,
+    pub rope: RopeSpec,
 }
 
 struct JsonParser<'a> {
@@ -424,6 +431,39 @@ fn expect_string(val: JsonValue) -> Result<String, ProbeError> {
     }
 }
 
+fn expect_f64_array(val: JsonValue, err_msg: &str) -> Result<Vec<f64>, ProbeError> {
+    let arr = match val {
+        JsonValue::Array(a) => a,
+        _ => {
+            return Err(ProbeError::new(ErrorCode::JsonSchemaMismatch, err_msg));
+        }
+    };
+    let mut parsed = Vec::with_capacity(arr.len());
+    for elem in arr {
+        parsed.push(expect_f64(elem)?);
+    }
+    Ok(parsed)
+}
+
+fn expect_methods_array(val: JsonValue) -> Result<Vec<ScalingMethod>, ProbeError> {
+    let arr = match val {
+        JsonValue::Array(a) => a,
+        _ => {
+            return Err(ProbeError::new(
+                ErrorCode::JsonSchemaMismatch,
+                "field methods must be a JSON array of strings",
+            ));
+        }
+    };
+    let mut parsed = Vec::with_capacity(arr.len());
+    for elem in arr {
+        let mname = expect_string(elem)?;
+        parsed.push(ScalingMethod::parse_name(&mname)?);
+    }
+    validate_methods_list(&parsed)?;
+    Ok(parsed)
+}
+
 fn extract_rows(val: JsonValue, require_non_empty: bool) -> Result<Vec<LogitRowSpec>, ProbeError> {
     let items = match val {
         JsonValue::Array(items) => items,
@@ -526,6 +566,11 @@ pub fn extract_analyze_input(val: JsonValue) -> Result<AnalyzeInput, ProbeError>
     let mut min_phase_sep = DEFAULT_MIN_PHASE_SEP;
     let mut position_stride: u64 = u64::from(DEFAULT_POSITION_STRIDE);
     let mut methods: Option<Vec<ScalingMethod>> = None;
+    let mut llama3_low_freq_factor = DEFAULT_LLAMA3_LOW_FREQ_FACTOR;
+    let mut llama3_high_freq_factor = DEFAULT_LLAMA3_HIGH_FREQ_FACTOR;
+    let mut llama3_factor: Option<f64> = None;
+    let mut dynamic_ntk_alpha = DEFAULT_DYNAMIC_NTK_ALPHA;
+    let mut longrope_factors: Option<Vec<f64>> = None;
     let mut rows_val: Option<JsonValue> = None;
 
     for (k, v) in entries {
@@ -543,23 +588,16 @@ pub fn extract_analyze_input(val: JsonValue) -> Result<AnalyzeInput, ProbeError>
             "beta" => beta = expect_f64(v)?,
             "min_phase_sep" => min_phase_sep = expect_f64(v)?,
             "position_stride" => position_stride = expect_u64(v)?,
-            "methods" => {
-                let arr = match v {
-                    JsonValue::Array(a) => a,
-                    _ => {
-                        return Err(ProbeError::new(
-                            ErrorCode::JsonSchemaMismatch,
-                            "field methods must be a JSON array of strings",
-                        ));
-                    }
-                };
-                let mut parsed = Vec::with_capacity(arr.len());
-                for elem in arr {
-                    let mname = expect_string(elem)?;
-                    parsed.push(ScalingMethod::parse_name(&mname)?);
-                }
-                validate_methods_list(&parsed)?;
-                methods = Some(parsed);
+            "methods" => methods = Some(expect_methods_array(v)?),
+            "llama3_low_freq_factor" => llama3_low_freq_factor = expect_f64(v)?,
+            "llama3_high_freq_factor" => llama3_high_freq_factor = expect_f64(v)?,
+            "llama3_factor" => llama3_factor = Some(expect_f64(v)?),
+            "dynamic_ntk_alpha" => dynamic_ntk_alpha = expect_f64(v)?,
+            "longrope_factors" => {
+                longrope_factors = Some(expect_f64_array(
+                    v,
+                    "field longrope_factors must be a JSON array of numbers",
+                )?);
             }
             "rows" => rows_val = Some(v),
             _ => {
@@ -609,6 +647,11 @@ pub fn extract_analyze_input(val: JsonValue) -> Result<AnalyzeInput, ProbeError>
         min_phase_sep,
         position_stride: stride_u32,
         methods: methods.unwrap_or_else(ScalingMethod::all_default),
+        llama3_low_freq_factor,
+        llama3_high_freq_factor,
+        llama3_factor,
+        dynamic_ntk_alpha,
+        longrope_factors,
     };
     rope.validate()?;
 
@@ -618,6 +661,125 @@ pub fn extract_analyze_input(val: JsonValue) -> Result<AnalyzeInput, ProbeError>
     };
 
     Ok(AnalyzeInput { name, rope, rows })
+}
+
+pub fn extract_compare_input(val: JsonValue) -> Result<CompareInput, ProbeError> {
+    let entries = match val {
+        JsonValue::Object(entries) => entries,
+        _ => {
+            return Err(ProbeError::new(
+                ErrorCode::JsonSchemaMismatch,
+                "compare input root must be a JSON object",
+            ));
+        }
+    };
+
+    let mut name: Option<String> = None;
+    let mut d: Option<u64> = None;
+    let mut base: Option<f64> = None;
+    let mut l_train: Option<u64> = None;
+    let mut l_ext: Option<u64> = None;
+    let mut alpha = DEFAULT_ALPHA;
+    let mut beta = DEFAULT_BETA;
+    let mut min_phase_sep = DEFAULT_MIN_PHASE_SEP;
+    let mut position_stride: u64 = u64::from(DEFAULT_POSITION_STRIDE);
+    let mut methods: Option<Vec<ScalingMethod>> = None;
+    let mut llama3_low_freq_factor = DEFAULT_LLAMA3_LOW_FREQ_FACTOR;
+    let mut llama3_high_freq_factor = DEFAULT_LLAMA3_HIGH_FREQ_FACTOR;
+    let mut llama3_factor: Option<f64> = None;
+    let mut dynamic_ntk_alpha = DEFAULT_DYNAMIC_NTK_ALPHA;
+    let mut longrope_factors: Option<Vec<f64>> = None;
+
+    for (k, v) in entries {
+        match k.as_str() {
+            "name" => {
+                let s = expect_string(v)?;
+                validate_identifier(&s)?;
+                name = Some(s);
+            }
+            "d" => d = Some(expect_u64(v)?),
+            "base" => base = Some(expect_f64(v)?),
+            "l_train" => l_train = Some(expect_u64(v)?),
+            "l_ext" => l_ext = Some(expect_u64(v)?),
+            "alpha" => alpha = expect_f64(v)?,
+            "beta" => beta = expect_f64(v)?,
+            "min_phase_sep" => min_phase_sep = expect_f64(v)?,
+            "position_stride" => position_stride = expect_u64(v)?,
+            "methods" => methods = Some(expect_methods_array(v)?),
+            "llama3_low_freq_factor" => llama3_low_freq_factor = expect_f64(v)?,
+            "llama3_high_freq_factor" => llama3_high_freq_factor = expect_f64(v)?,
+            "llama3_factor" => llama3_factor = Some(expect_f64(v)?),
+            "dynamic_ntk_alpha" => dynamic_ntk_alpha = expect_f64(v)?,
+            "longrope_factors" => {
+                longrope_factors = Some(expect_f64_array(
+                    v,
+                    "field longrope_factors must be a JSON array of numbers",
+                )?);
+            }
+            _ => {
+                return Err(ProbeError::new(
+                    ErrorCode::JsonSchemaMismatch,
+                    "unknown key in compare input object",
+                ));
+            }
+        }
+    }
+
+    let d_u64 =
+        d.ok_or_else(|| ProbeError::new(ErrorCode::JsonSchemaMismatch, "missing required key d"))?;
+    let base_f64 = base.ok_or_else(|| {
+        ProbeError::new(ErrorCode::JsonSchemaMismatch, "missing required key base")
+    })?;
+    let l_train_u64 = l_train.ok_or_else(|| {
+        ProbeError::new(
+            ErrorCode::JsonSchemaMismatch,
+            "missing required key l_train",
+        )
+    })?;
+    let l_ext_u64 = l_ext.ok_or_else(|| {
+        ProbeError::new(ErrorCode::JsonSchemaMismatch, "missing required key l_ext")
+    })?;
+
+    let d_u32 = u32::try_from(d_u64).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::HeadDimOutOfRange,
+            "head dimension d must be in 2..=4096",
+        )
+    })?;
+    let stride_u32 = u32::try_from(position_stride).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::StrideOutOfRange,
+            "position_stride must be in 1..=64",
+        )
+    })?;
+
+    let resolved_methods = methods.unwrap_or_else(|| {
+        if d_u32 == 2 {
+            ScalingMethod::all_non_ntk_v02()
+        } else {
+            ScalingMethod::all_v02()
+        }
+    });
+
+    let rope = RopeSpec {
+        d: d_u32,
+        base: base_f64,
+        l_train: l_train_u64,
+        l_ext: l_ext_u64,
+        alpha,
+        beta,
+        min_phase_sep,
+        position_stride: stride_u32,
+        methods: resolved_methods,
+        llama3_low_freq_factor,
+        llama3_high_freq_factor,
+        llama3_factor,
+        dynamic_ntk_alpha,
+        longrope_factors,
+    };
+    rope.validate()?;
+
+    Ok(CompareInput { name, rope })
 }
 
 pub fn extract_sink_input(val: JsonValue) -> Result<SinkInput, ProbeError> {

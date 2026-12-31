@@ -1,4 +1,5 @@
-use crate::config::{finalize_output_f64, RopeSpec};
+use crate::compare::{ComparisonReport, PairwiseDelta, ScheduleScorecard, COMPARE_SCHEMA_VERSION};
+use crate::config::{finalize_output_f64, RopeSpec, ScalingMethod};
 use crate::error::ProbeError;
 use crate::rope::{BaseSpectrumPair, MethodPairReport, MethodReport, MethodSummary, RopeReport};
 use crate::sink::SinkRowReport;
@@ -39,7 +40,7 @@ pub fn write_json_string<W: io::Write>(w: &mut W, s: &str) -> io::Result<()> {
     w.write_all(b"\"")
 }
 
-fn write_json_f64<W: io::Write>(w: &mut W, x: f64) -> Result<(), EmitError> {
+pub fn write_json_f64<W: io::Write>(w: &mut W, x: f64) -> Result<(), EmitError> {
     let v = finalize_output_f64(x).map_err(EmitError::Probe)?;
     if v == 0.0 {
         w.write_all(b"0.0").map_err(EmitError::Io)
@@ -181,6 +182,18 @@ fn write_method_pair<W: io::Write>(w: &mut W, p: &MethodPairReport) -> Result<()
         w.write_all(b",\"yarn_band\":")?;
         write_json_string(w, band.as_str())?;
     }
+    if let Some(sf) = p.llama3_smooth_factor {
+        w.write_all(b",\"llama3_smooth_factor\":")?;
+        write_json_f64(w, sf)?;
+    }
+    if let Some(band) = p.llama3_band {
+        w.write_all(b",\"llama3_band\":")?;
+        write_json_string(w, band.as_str())?;
+    }
+    if let Some(lf) = p.longrope_factor {
+        w.write_all(b",\"longrope_factor\":")?;
+        write_json_f64(w, lf)?;
+    }
     w.write_all(b"}")?;
     Ok(())
 }
@@ -216,6 +229,26 @@ fn write_methods<W: io::Write>(w: &mut W, methods: &[MethodReport]) -> Result<()
         }
         if let Some(ms2) = m.yarn_mscale_sq {
             w.write_all(b",\"yarn_mscale_sq\":")?;
+            write_json_f64(w, ms2)?;
+        }
+        if let Some(lf) = m.llama3_factor {
+            w.write_all(b",\"llama3_factor\":")?;
+            write_json_f64(w, lf)?;
+        }
+        if let Some(da) = m.dynamic_ntk_alpha {
+            w.write_all(b",\"dynamic_ntk_alpha\":")?;
+            write_json_f64(w, da)?;
+        }
+        if let Some(db) = m.dynamic_ntk_scaled_base {
+            w.write_all(b",\"dynamic_ntk_scaled_base\":")?;
+            write_json_f64(w, db)?;
+        }
+        if let Some(ms) = m.longrope_mscale {
+            w.write_all(b",\"longrope_mscale\":")?;
+            write_json_f64(w, ms)?;
+        }
+        if let Some(ms2) = m.longrope_mscale_sq {
+            w.write_all(b",\"longrope_mscale_sq\":")?;
             write_json_f64(w, ms2)?;
         }
         w.write_all(b"}")?;
@@ -275,7 +308,7 @@ fn write_sink_rows<W: io::Write>(w: &mut W, rows: &[SinkRowReport]) -> Result<()
     Ok(())
 }
 
-fn write_rope_config<W: io::Write>(
+pub(crate) fn write_rope_config<W: io::Write>(
     w: &mut W,
     spec: &RopeSpec,
     extension_factor: f64,
@@ -305,7 +338,34 @@ fn write_rope_config<W: io::Write>(
         }
         write_json_string(w, m.as_str())?;
     }
-    w.write_all(b"]}")?;
+    w.write_all(b"]")?;
+    if spec.methods.contains(&ScalingMethod::Llama3Smooth) {
+        w.write_all(b",\"llama3_low_freq_factor\":")?;
+        write_json_f64(w, spec.llama3_low_freq_factor)?;
+        w.write_all(b",\"llama3_high_freq_factor\":")?;
+        write_json_f64(w, spec.llama3_high_freq_factor)?;
+        if let Some(lf) = spec.llama3_factor {
+            w.write_all(b",\"llama3_factor\":")?;
+            write_json_f64(w, lf)?;
+        }
+    }
+    if spec.methods.contains(&ScalingMethod::DynamicNtk) {
+        w.write_all(b",\"dynamic_ntk_alpha\":")?;
+        write_json_f64(w, spec.dynamic_ntk_alpha)?;
+    }
+    if spec.methods.contains(&ScalingMethod::LongRope) {
+        if let Some(ref factors) = spec.longrope_factors {
+            w.write_all(b",\"longrope_factors\":[")?;
+            for (idx, &f) in factors.iter().enumerate() {
+                if idx > 0 {
+                    w.write_all(b",")?;
+                }
+                write_json_f64(w, f)?;
+            }
+            w.write_all(b"]")?;
+        }
+    }
+    w.write_all(b"}")?;
     Ok(())
 }
 
@@ -356,5 +416,100 @@ pub fn write_sink_report_json<W: io::Write>(
     w.write_all(b",\"attention_sink_rows\":")?;
     write_sink_rows(w, rows)?;
     writeln!(w, ",\"strict_anomalies_detected\":{strict_anomalies}}}")?;
+    Ok(())
+}
+
+fn write_scorecard<W: io::Write>(w: &mut W, c: &ScheduleScorecard) -> Result<(), EmitError> {
+    write!(w, "{{\"rank\":{},\"method\":", c.rank)?;
+    write_json_string(w, c.method.as_str())?;
+    write!(
+        w,
+        ",\"pareto_optimal\":{},\"policy_clean\":{},\"ood_pair_count\":{},\"collapse_pair_count\":{},\"nyquist_pair_count\":{},\"unseen_pair_count\":{},\"usable_band_fraction\":",
+        c.pareto_optimal,
+        c.policy_clean,
+        c.ood_pair_count,
+        c.collapse_pair_count,
+        c.nyquist_pair_count,
+        c.unseen_pair_count
+    )?;
+    write_json_f64(w, c.usable_band_fraction)?;
+    w.write_all(b",\"max_ood_phase_excursion_ratio\":")?;
+    write_json_f64(w, c.max_ood_phase_excursion_ratio)?;
+    w.write_all(b",\"max_compression_ratio\":")?;
+    write_json_f64(w, c.max_compression_ratio)?;
+    w.write_all(b",\"geometric_mean_compression_ratio\":")?;
+    write_json_f64(w, c.geometric_mean_compression_ratio)?;
+    w.write_all(b",\"delta_usable_band_fraction_vs_ref\":")?;
+    write_json_f64(w, c.delta_usable_band_fraction_vs_ref)?;
+    w.write_all(b"}")?;
+    Ok(())
+}
+
+fn write_pairwise_delta<W: io::Write>(w: &mut W, d: &PairwiseDelta) -> Result<(), EmitError> {
+    w.write_all(b"{\"method\":")?;
+    write_json_string(w, d.method.as_str())?;
+    w.write_all(b",\"reference_method\":")?;
+    write_json_string(w, d.reference_method.as_str())?;
+    write!(
+        w,
+        ",\"delta_ood_pair_count\":{},\"delta_collapse_pair_count\":{},\"delta_nyquist_pair_count\":{},\"delta_usable_band_fraction\":",
+        d.delta_ood_pair_count, d.delta_collapse_pair_count, d.delta_nyquist_pair_count
+    )?;
+    write_json_f64(w, d.delta_usable_band_fraction)?;
+    w.write_all(b",\"delta_max_compression_ratio\":")?;
+    write_json_f64(w, d.delta_max_compression_ratio)?;
+    w.write_all(b",\"delta_geometric_mean_compression_ratio\":")?;
+    write_json_f64(w, d.delta_geometric_mean_compression_ratio)?;
+    w.write_all(b"}")?;
+    Ok(())
+}
+
+pub fn write_compare_report_json<W: io::Write>(
+    w: &mut W,
+    name: Option<&str>,
+    spec: &RopeSpec,
+    report: &ComparisonReport,
+) -> Result<(), EmitError> {
+    w.write_all(b"{\"schema_version\":")?;
+    write_json_string(w, COMPARE_SCHEMA_VERSION)?;
+    w.write_all(b",\"mode\":\"compare\"")?;
+    if let Some(n) = name {
+        w.write_all(b",\"name\":")?;
+        write_json_string(w, n)?;
+    }
+    w.write_all(b",\"config\":")?;
+    write_rope_config(w, spec, report.rope.extension_factor)?;
+    w.write_all(b",\"reference_method\":")?;
+    write_json_string(w, report.reference_method.as_str())?;
+    w.write_all(b",\"pareto_frontier_methods\":[")?;
+    for (idx, m) in report.pareto_frontier_methods.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_json_string(w, m.as_str())?;
+    }
+    w.write_all(b"],\"ranked_methods\":[")?;
+    for (idx, c) in report.ranked_methods.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_scorecard(w, c)?;
+    }
+    w.write_all(b"],\"pairwise_deltas\":[")?;
+    for (idx, d) in report.pairwise_deltas.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_pairwise_delta(w, d)?;
+    }
+    w.write_all(b"],\"base_spectrum\":")?;
+    write_base_spectrum(w, &report.rope.base_spectrum)?;
+    w.write_all(b",\"methods\":")?;
+    write_methods(w, &report.rope.methods)?;
+    writeln!(
+        w,
+        ",\"strict_anomalies_detected\":{}}}",
+        report.strict_anomalies_detected
+    )?;
     Ok(())
 }

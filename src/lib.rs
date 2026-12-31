@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
+pub mod compare;
 pub mod config;
 pub mod detector;
 pub mod error;

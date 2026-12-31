@@ -1,19 +1,24 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::all)]
 
+use rope_sink_probe::compare::analyze_comparison;
 use rope_sink_probe::config::{
     parse_strict_f64, parse_strict_u64, validate_methods_list, RopeSpec, ScalingMethod,
-    DEFAULT_ALPHA, DEFAULT_BETA, DEFAULT_MIN_PHASE_SEP, DEFAULT_POSITION_STRIDE, MAX_CLI_ARGS,
+    DEFAULT_ALPHA, DEFAULT_BETA, DEFAULT_DYNAMIC_NTK_ALPHA, DEFAULT_LLAMA3_HIGH_FREQ_FACTOR,
+    DEFAULT_LLAMA3_LOW_FREQ_FACTOR, DEFAULT_MIN_PHASE_SEP, DEFAULT_POSITION_STRIDE, MAX_CLI_ARGS,
     MAX_CLI_ARG_BYTES, MAX_INPUT_BYTES,
 };
 use rope_sink_probe::error::{ErrorCode, ProbeError};
 use rope_sink_probe::json_emit::{
-    write_error_json, write_rope_report_json, write_sink_report_json, EmitError,
+    write_compare_report_json, write_error_json, write_rope_report_json, write_sink_report_json,
+    EmitError,
 };
-use rope_sink_probe::json_parse::{extract_analyze_input, extract_sink_input, parse_json};
+use rope_sink_probe::json_parse::{
+    extract_analyze_input, extract_compare_input, extract_sink_input, parse_json,
+};
 use rope_sink_probe::rope::{analyze_rope, RopeReport};
 use rope_sink_probe::sink::{analyze_sink_row, SinkRowReport};
-use rope_sink_probe::table_emit::{write_rope_table, write_sink_table};
+use rope_sink_probe::table_emit::{write_compare_table, write_rope_table, write_sink_table};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
 use std::process::ExitCode;
@@ -41,6 +46,16 @@ enum CommandSpec {
         format: OutputFormat,
         strict: bool,
     },
+    CompareInput {
+        input: String,
+        format: OutputFormat,
+        strict: bool,
+    },
+    CompareSpec {
+        spec: RopeSpec,
+        format: OutputFormat,
+        strict: bool,
+    },
 }
 
 const HELP_TEXT: &str = "\
@@ -50,7 +65,17 @@ USAGE:
   rope-sink-probe analyze --input <FILE|-> [--format json|table] [--strict]
   rope-sink-probe rope    --d <N> --base <F> --l-train <N> --l-ext <N>
                           [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
-                          [--stride <N>] [--methods <csv>] [--format json|table] [--strict]
+                          [--stride <N>] [--methods <csv|all>]
+                          [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
+                          [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
+                          [--longrope-factors <csv>] [--format json|table] [--strict]
+  rope-sink-probe compare --input <FILE|-> [--format json|table] [--strict]
+  rope-sink-probe compare --d <N> --base <F> --l-train <N> --l-ext <N>
+                          [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
+                          [--stride <N>] [--methods <csv|all>]
+                          [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
+                          [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
+                          [--longrope-factors <csv>] [--format json|table] [--strict]
   rope-sink-probe sink    --input <FILE|-> [--format json|table] [--strict]
 
 NOTES:
@@ -130,11 +155,43 @@ fn split_flag(arg: &str) -> (&str, Option<&str>) {
     }
 }
 
+fn parse_methods_csv(v: &str) -> Result<Vec<ScalingMethod>, ProbeError> {
+    if v.is_empty() {
+        return Err(ProbeError::new(
+            ErrorCode::InvalidMethods,
+            "methods list must not be empty",
+        ));
+    }
+    if v == "all" {
+        return Ok(ScalingMethod::all_v02());
+    }
+    let mut parsed = Vec::new();
+    for part in v.split(',') {
+        parsed.push(ScalingMethod::parse_name(part)?);
+    }
+    validate_methods_list(&parsed)?;
+    Ok(parsed)
+}
+
+fn parse_longrope_factors_csv(v: &str) -> Result<Vec<f64>, ProbeError> {
+    if v.is_empty() {
+        return Err(ProbeError::new(
+            ErrorCode::InvalidLongRopeFactors,
+            "longrope_factors list must not be empty",
+        ));
+    }
+    let mut parsed = Vec::new();
+    for part in v.split(',') {
+        parsed.push(parse_strict_f64(part, ErrorCode::InvalidCliArgs)?);
+    }
+    Ok(parsed)
+}
+
 fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
     if args.is_empty() {
         return Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "missing subcommand; expected analyze, rope, or sink",
+            "missing subcommand; expected analyze, rope, compare, or sink",
         ));
     }
     if matches!(args[0].as_str(), "--help" | "-h") && args.len() == 1 {
@@ -206,7 +263,10 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 })
             }
         }
-        "rope" => {
+        "rope" | "compare" => {
+            let is_compare = args[0] == "compare";
+            let mut input: Option<String> = None;
+            let mut has_inline_flag = false;
             let mut d: Option<u64> = None;
             let mut base: Option<f64> = None;
             let mut l_train: Option<u64> = None;
@@ -216,6 +276,11 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
             let mut min_phase_sep: Option<f64> = None;
             let mut stride: Option<u64> = None;
             let mut methods: Option<Vec<ScalingMethod>> = None;
+            let mut llama3_low: Option<f64> = None;
+            let mut llama3_high: Option<f64> = None;
+            let mut llama3_factor: Option<f64> = None;
+            let mut dynamic_ntk_alpha: Option<f64> = None;
+            let mut longrope_factors: Option<Vec<f64>> = None;
             let mut format: Option<OutputFormat> = None;
             let mut strict = false;
 
@@ -224,7 +289,17 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 let (flag, inline) = split_flag(&args[idx]);
                 match flag {
                     "--help" | "-h" => return Ok(CommandSpec::Help),
+                    "--input" if is_compare => {
+                        if input.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --input flag",
+                            ));
+                        }
+                        input = Some(next_flag_value(args, &mut idx, inline)?.to_string());
+                    }
                     "--d" => {
+                        has_inline_flag = true;
                         if d.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -235,6 +310,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         d = Some(parse_strict_u64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--base" => {
+                        has_inline_flag = true;
                         if base.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -245,6 +321,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         base = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--l-train" => {
+                        has_inline_flag = true;
                         if l_train.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -255,6 +332,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         l_train = Some(parse_strict_u64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--l-ext" => {
+                        has_inline_flag = true;
                         if l_ext.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -265,6 +343,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         l_ext = Some(parse_strict_u64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--alpha" => {
+                        has_inline_flag = true;
                         if alpha.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -275,6 +354,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         alpha = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--beta" => {
+                        has_inline_flag = true;
                         if beta.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -285,6 +365,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         beta = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--min-phase-sep" => {
+                        has_inline_flag = true;
                         if min_phase_sep.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -295,6 +376,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         min_phase_sep = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--stride" => {
+                        has_inline_flag = true;
                         if stride.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -305,6 +387,7 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                         stride = Some(parse_strict_u64(v, ErrorCode::InvalidCliArgs)?);
                     }
                     "--methods" => {
+                        has_inline_flag = true;
                         if methods.is_some() {
                             return Err(ProbeError::new(
                                 ErrorCode::InvalidCliArgs,
@@ -312,18 +395,62 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                             ));
                         }
                         let v = next_flag_value(args, &mut idx, inline)?;
-                        if v.is_empty() {
+                        methods = Some(parse_methods_csv(v)?);
+                    }
+                    "--llama3-low-freq-factor" => {
+                        has_inline_flag = true;
+                        if llama3_low.is_some() {
                             return Err(ProbeError::new(
-                                ErrorCode::InvalidMethods,
-                                "methods list must not be empty",
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-low-freq-factor flag",
                             ));
                         }
-                        let mut parsed = Vec::new();
-                        for part in v.split(',') {
-                            parsed.push(ScalingMethod::parse_name(part)?);
+                        let v = next_flag_value(args, &mut idx, inline)?;
+                        llama3_low = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
+                    }
+                    "--llama3-high-freq-factor" => {
+                        has_inline_flag = true;
+                        if llama3_high.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-high-freq-factor flag",
+                            ));
                         }
-                        validate_methods_list(&parsed)?;
-                        methods = Some(parsed);
+                        let v = next_flag_value(args, &mut idx, inline)?;
+                        llama3_high = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
+                    }
+                    "--llama3-factor" => {
+                        has_inline_flag = true;
+                        if llama3_factor.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-factor flag",
+                            ));
+                        }
+                        let v = next_flag_value(args, &mut idx, inline)?;
+                        llama3_factor = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
+                    }
+                    "--dynamic-ntk-alpha" => {
+                        has_inline_flag = true;
+                        if dynamic_ntk_alpha.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --dynamic-ntk-alpha flag",
+                            ));
+                        }
+                        let v = next_flag_value(args, &mut idx, inline)?;
+                        dynamic_ntk_alpha = Some(parse_strict_f64(v, ErrorCode::InvalidCliArgs)?);
+                    }
+                    "--longrope-factors" => {
+                        has_inline_flag = true;
+                        if longrope_factors.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --longrope-factors flag",
+                            ));
+                        }
+                        let v = next_flag_value(args, &mut idx, inline)?;
+                        longrope_factors = Some(parse_longrope_factors_csv(v)?);
                     }
                     "--format" => {
                         if format.is_some() {
@@ -353,6 +480,20 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 idx += 1;
             }
 
+            if let Some(inp) = input {
+                if has_inline_flag {
+                    return Err(ProbeError::new(
+                        ErrorCode::InvalidCliArgs,
+                        "cannot combine --input with inline RoPE parameter flags",
+                    ));
+                }
+                return Ok(CommandSpec::CompareInput {
+                    input: inp,
+                    format: format.unwrap_or(OutputFormat::Json),
+                    strict,
+                });
+            }
+
             let d_u64 = d.ok_or_else(|| {
                 ProbeError::new(ErrorCode::InvalidCliArgs, "missing required --d flag")
             })?;
@@ -380,6 +521,18 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                     )
                 })?;
 
+            let resolved_methods = methods.unwrap_or_else(|| {
+                if is_compare {
+                    if d_u32 == 2 {
+                        ScalingMethod::all_non_ntk_v02()
+                    } else {
+                        ScalingMethod::all_v02()
+                    }
+                } else {
+                    ScalingMethod::all_default()
+                }
+            });
+
             let spec = RopeSpec {
                 d: d_u32,
                 base: base_f64,
@@ -389,19 +542,32 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 beta: beta.unwrap_or(DEFAULT_BETA),
                 min_phase_sep: min_phase_sep.unwrap_or(DEFAULT_MIN_PHASE_SEP),
                 position_stride: stride_u32,
-                methods: methods.unwrap_or_else(ScalingMethod::all_default),
+                methods: resolved_methods,
+                llama3_low_freq_factor: llama3_low.unwrap_or(DEFAULT_LLAMA3_LOW_FREQ_FACTOR),
+                llama3_high_freq_factor: llama3_high.unwrap_or(DEFAULT_LLAMA3_HIGH_FREQ_FACTOR),
+                llama3_factor,
+                dynamic_ntk_alpha: dynamic_ntk_alpha.unwrap_or(DEFAULT_DYNAMIC_NTK_ALPHA),
+                longrope_factors,
             };
             spec.validate()?;
 
-            Ok(CommandSpec::Rope {
-                spec,
-                format: format.unwrap_or(OutputFormat::Json),
-                strict,
-            })
+            if is_compare {
+                Ok(CommandSpec::CompareSpec {
+                    spec,
+                    format: format.unwrap_or(OutputFormat::Json),
+                    strict,
+                })
+            } else {
+                Ok(CommandSpec::Rope {
+                    spec,
+                    format: format.unwrap_or(OutputFormat::Json),
+                    strict,
+                })
+            }
         }
         _ => Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "unknown subcommand; expected analyze, rope, or sink",
+            "unknown subcommand; expected analyze, rope, compare, or sink",
         )),
     }
 }
@@ -542,6 +708,77 @@ fn run() -> Result<u8, ProbeError> {
                 .map_err(map_emit_err)?,
                 OutputFormat::Table => {
                     write_rope_table(&mut stdout, &spec, &rope_rep).map_err(|_| {
+                        ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+                    })?;
+                }
+            }
+            stdout.flush().map_err(|_| {
+                ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+            })?;
+
+            if strict && anomalies {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "strict check failed: policy anomalies detected");
+                let _ = stderr.flush();
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        CommandSpec::CompareInput {
+            input,
+            format,
+            strict,
+        } => {
+            let text = read_bounded_input(&input)?;
+            let dom = parse_json(&text)?;
+            drop(text);
+            let parsed = extract_compare_input(dom)?;
+            let report = analyze_comparison(&parsed.rope)?;
+            let anomalies = report.strict_anomalies_detected;
+
+            let mut stdout = BufWriter::new(io::stdout().lock());
+            match format {
+                OutputFormat::Json => write_compare_report_json(
+                    &mut stdout,
+                    parsed.name.as_deref(),
+                    &parsed.rope,
+                    &report,
+                )
+                .map_err(map_emit_err)?,
+                OutputFormat::Table => {
+                    write_compare_table(&mut stdout, &parsed.rope, &report).map_err(|_| {
+                        ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+                    })?;
+                }
+            }
+            stdout.flush().map_err(|_| {
+                ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+            })?;
+
+            if strict && anomalies {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "strict check failed: policy anomalies detected");
+                let _ = stderr.flush();
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        CommandSpec::CompareSpec {
+            spec,
+            format,
+            strict,
+        } => {
+            let report = analyze_comparison(&spec)?;
+            let anomalies = report.strict_anomalies_detected;
+
+            let mut stdout = BufWriter::new(io::stdout().lock());
+            match format {
+                OutputFormat::Json => write_compare_report_json(&mut stdout, None, &spec, &report)
+                    .map_err(map_emit_err)?,
+                OutputFormat::Table => {
+                    write_compare_table(&mut stdout, &spec, &report).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }

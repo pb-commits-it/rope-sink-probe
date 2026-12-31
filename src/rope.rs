@@ -1,4 +1,4 @@
-use crate::config::{finalize_output_f64, RopeSpec, ScalingMethod, YarnBand};
+use crate::config::{finalize_output_f64, Llama3Band, RopeSpec, ScalingMethod, YarnBand};
 use crate::detector::{build_method_summary, folded_alias_rad, is_ood_phase_extrapolated};
 use crate::error::ProbeError;
 
@@ -32,6 +32,9 @@ pub struct MethodPairReport {
     pub inherently_sub_threshold: bool,
     pub yarn_gamma: Option<f64>,
     pub yarn_band: Option<YarnBand>,
+    pub llama3_smooth_factor: Option<f64>,
+    pub llama3_band: Option<Llama3Band>,
+    pub longrope_factor: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +61,11 @@ pub struct MethodReport {
     pub ntk_scaled_base: Option<f64>,
     pub yarn_mscale: Option<f64>,
     pub yarn_mscale_sq: Option<f64>,
+    pub llama3_factor: Option<f64>,
+    pub dynamic_ntk_alpha: Option<f64>,
+    pub dynamic_ntk_scaled_base: Option<f64>,
+    pub longrope_mscale: Option<f64>,
+    pub longrope_mscale_sq: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -68,7 +76,8 @@ pub struct RopeReport {
 }
 
 /// Computes the canonical IEEE-754 f64 RoPE spectrum and aliasing diagnostics for
-/// Unscaled RoPE, Linear PI, NTK-aware base scaling, and YaRN (paper rotation-count ramp).
+/// Unscaled RoPE, Linear PI, NTK-aware base scaling, YaRN (paper rotation-count ramp),
+/// Llama-3 smooth wavelength-ratio scaling, Dynamic NTK, and LongRoPE.
 pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
     spec.validate()?;
 
@@ -120,15 +129,47 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
             (None, None)
         };
 
+        let llama3_factor = if method == ScalingMethod::Llama3Smooth {
+            Some(finalize_output_f64(spec.llama3_factor.unwrap_or(s))?)
+        } else {
+            None
+        };
+        let llama3_lambda_high = l_train_f64 / spec.llama3_high_freq_factor;
+        let llama3_lambda_low = l_train_f64 / spec.llama3_low_freq_factor;
+
+        let (dynamic_ntk_alpha, dynamic_ntk_scaled_base) = if method == ScalingMethod::DynamicNtk {
+            let cfg_alpha = finalize_output_f64(spec.dynamic_ntk_alpha)?;
+            let alpha_dyn = finalize_output_f64(cfg_alpha * s - (cfg_alpha - 1.0))?;
+            let ntk_exp = d_f64 / (d_f64 - 2.0);
+            let nb = finalize_output_f64(spec.base * alpha_dyn.powf(ntk_exp))?;
+            (Some(cfg_alpha), Some(nb))
+        } else {
+            (None, None)
+        };
+
+        let (longrope_mscale, longrope_mscale_sq) = if method == ScalingMethod::LongRope {
+            let ms = finalize_output_f64((1.0 + s.ln() / l_train_f64.ln()).sqrt())?;
+            let ms2 = finalize_output_f64(ms * ms)?;
+            (Some(ms), Some(ms2))
+        } else {
+            (None, None)
+        };
+
         let mut pairs = Vec::with_capacity(pair_count as usize);
         for bp in &base_spectrum {
             let exp = -2.0 * f64::from(bp.pair_index) / d_f64;
-            let (effective_theta, yarn_gamma, yarn_band) = match method {
-                ScalingMethod::Unscaled => (bp.base_theta, None, None),
-                ScalingMethod::LinearPi => (finalize_output_f64(bp.base_theta / s)?, None, None),
+            let mut yarn_gamma = None;
+            let mut yarn_band = None;
+            let mut llama3_smooth_factor = None;
+            let mut llama3_band = None;
+            let mut longrope_factor = None;
+
+            let effective_theta = match method {
+                ScalingMethod::Unscaled => bp.base_theta,
+                ScalingMethod::LinearPi => finalize_output_f64(bp.base_theta / s)?,
                 ScalingMethod::NtkAware => {
                     let nb = ntk_scaled_base.unwrap_or(spec.base);
-                    (finalize_output_f64(nb.powf(exp))?, None, None)
+                    finalize_output_f64(nb.powf(exp))?
                 }
                 ScalingMethod::Yarn => {
                     let (gamma, band) = if bp.train_rotations < spec.alpha {
@@ -151,7 +192,65 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
                     #[cfg(not(any(feature = "mutant-d01", feature = "mutant-d02")))]
                     let eff = (1.0 - gamma) * (bp.base_theta / s) + gamma * bp.base_theta;
 
-                    (finalize_output_f64(eff)?, Some(gamma), Some(band))
+                    yarn_gamma = Some(gamma);
+                    yarn_band = Some(band);
+                    finalize_output_f64(eff)?
+                }
+                ScalingMethod::Llama3Smooth => {
+                    let eff_factor = llama3_factor.unwrap_or(s);
+                    let (smooth, band) = if bp.base_lambda < llama3_lambda_high {
+                        (1.0, Llama3Band::HighFreqUnscaled)
+                    } else if bp.base_lambda > llama3_lambda_low {
+                        (0.0, Llama3Band::LowFreqScaled)
+                    } else {
+                        let raw = (bp.train_rotations - spec.llama3_low_freq_factor)
+                            / (spec.llama3_high_freq_factor - spec.llama3_low_freq_factor);
+                        (
+                            finalize_output_f64(raw.clamp(0.0, 1.0))?,
+                            Llama3Band::MidFreqSmooth,
+                        )
+                    };
+                    let eff = if eff_factor == 1.0 {
+                        bp.base_theta
+                    } else {
+                        match band {
+                            Llama3Band::HighFreqUnscaled => bp.base_theta,
+                            Llama3Band::LowFreqScaled => bp.base_theta / eff_factor,
+                            Llama3Band::MidFreqSmooth => {
+                                (1.0 - smooth) * (bp.base_theta / eff_factor)
+                                    + smooth * bp.base_theta
+                            }
+                        }
+                    };
+                    llama3_smooth_factor = Some(smooth);
+                    llama3_band = Some(band);
+                    finalize_output_f64(eff)?
+                }
+                ScalingMethod::DynamicNtk => {
+                    let nb = dynamic_ntk_scaled_base.unwrap_or(spec.base);
+                    finalize_output_f64(nb.powf(exp))?
+                }
+                ScalingMethod::LongRope => {
+                    let factor = if let Some(ref explicit) = spec.longrope_factors {
+                        finalize_output_f64(explicit[bp.pair_index as usize])?
+                    } else {
+                        let gamma = if bp.train_rotations < spec.alpha {
+                            0.0
+                        } else if bp.train_rotations > spec.beta {
+                            1.0
+                        } else {
+                            finalize_output_f64(
+                                (bp.train_rotations - spec.alpha) / (spec.beta - spec.alpha),
+                            )?
+                        };
+                        if s == 1.0 {
+                            1.0
+                        } else {
+                            finalize_output_f64(s.powf(1.0 - gamma))?
+                        }
+                    };
+                    longrope_factor = Some(factor);
+                    finalize_output_f64(bp.base_theta / factor)?
                 }
             };
 
@@ -197,6 +296,9 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
                 inherently_sub_threshold,
                 yarn_gamma,
                 yarn_band,
+                llama3_smooth_factor,
+                llama3_band,
+                longrope_factor,
             });
         }
 
@@ -209,6 +311,11 @@ pub fn analyze_rope(spec: &RopeSpec) -> Result<RopeReport, ProbeError> {
             ntk_scaled_base,
             yarn_mscale,
             yarn_mscale_sq,
+            llama3_factor,
+            dynamic_ntk_alpha,
+            dynamic_ntk_scaled_base,
+            longrope_mscale,
+            longrope_mscale_sq,
         });
     }
 
