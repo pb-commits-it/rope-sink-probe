@@ -8,6 +8,10 @@ use crate::config::{
 };
 use crate::error::{ErrorCode, ProbeError};
 use crate::spectral::SpectralSpec;
+use crate::sweep::{
+    ArchitectureProfile, SweepSpec, DEFAULT_KV_BYTES_PER_ELEM, DEFAULT_NUM_KV_HEADS,
+    DEFAULT_NUM_LAYERS, DEFAULT_NUM_QUERY_HEADS,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum JsonValue {
@@ -43,6 +47,12 @@ pub struct CompareInput {
 pub struct SpectralInput {
     pub name: Option<String>,
     pub spec: SpectralSpec,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SweepInput {
+    pub name: Option<String>,
+    pub spec: SweepSpec,
 }
 
 struct JsonParser<'a> {
@@ -932,6 +942,208 @@ pub fn extract_spectral_input(val: JsonValue) -> Result<SpectralInput, ProbeErro
     spec.validate()?;
 
     Ok(SpectralInput { name, spec })
+}
+
+pub fn extract_sweep_input(val: JsonValue) -> Result<SweepInput, ProbeError> {
+    let entries = match val {
+        JsonValue::Object(entries) => entries,
+        _ => {
+            return Err(ProbeError::new(
+                ErrorCode::JsonSchemaMismatch,
+                "sweep input root must be a JSON object",
+            ));
+        }
+    };
+
+    let mut name: Option<String> = None;
+    let mut d: Option<u64> = None;
+    let mut l_train: Option<u64> = None;
+    let mut l_ext_values: Option<Vec<u64>> = None;
+    let mut bases: Option<Vec<f64>> = None;
+    let mut methods: Option<Vec<ScalingMethod>> = None;
+    let mut num_query_heads: u64 = u64::from(DEFAULT_NUM_QUERY_HEADS);
+    let mut num_kv_heads: u64 = u64::from(DEFAULT_NUM_KV_HEADS);
+    let mut num_layers: u64 = u64::from(DEFAULT_NUM_LAYERS);
+    let mut kv_bytes_per_elem: u64 = u64::from(DEFAULT_KV_BYTES_PER_ELEM);
+    let mut alpha = DEFAULT_ALPHA;
+    let mut beta = DEFAULT_BETA;
+    let mut min_phase_sep = DEFAULT_MIN_PHASE_SEP;
+    let mut position_stride: u64 = u64::from(DEFAULT_POSITION_STRIDE);
+    let mut llama3_low_freq_factor = DEFAULT_LLAMA3_LOW_FREQ_FACTOR;
+    let mut llama3_high_freq_factor = DEFAULT_LLAMA3_HIGH_FREQ_FACTOR;
+    let mut llama3_factor: Option<f64> = None;
+    let mut dynamic_ntk_alpha = DEFAULT_DYNAMIC_NTK_ALPHA;
+    let mut longrope_factors: Option<Vec<f64>> = None;
+    let mut max_ood_pairs: u64 = 0;
+    let mut max_collapse_pairs: u64 = 0;
+    let mut max_nyquist_pairs: u64 = 0;
+    let mut max_kv_cache_mib: Option<f64> = None;
+
+    for (k, v) in entries {
+        match k.as_str() {
+            "name" => {
+                let s = expect_string(v)?;
+                validate_identifier(&s)?;
+                name = Some(s);
+            }
+            "d" => d = Some(expect_u64(v)?),
+            "l_train" => l_train = Some(expect_u64(v)?),
+            "l_ext_values" => {
+                let arr = match v {
+                    JsonValue::Array(a) => a,
+                    _ => {
+                        return Err(ProbeError::new(
+                            ErrorCode::JsonSchemaMismatch,
+                            "field l_ext_values must be a JSON array of integers",
+                        ));
+                    }
+                };
+                let mut parsed = Vec::with_capacity(arr.len());
+                for elem in arr {
+                    parsed.push(expect_u64(elem)?);
+                }
+                l_ext_values = Some(parsed);
+            }
+            "bases" => {
+                bases = Some(expect_f64_array(
+                    v,
+                    "field bases must be a JSON array of numbers",
+                )?);
+            }
+            "methods" => methods = Some(expect_methods_array(v)?),
+            "num_query_heads" => num_query_heads = expect_u64(v)?,
+            "num_kv_heads" => num_kv_heads = expect_u64(v)?,
+            "num_layers" => num_layers = expect_u64(v)?,
+            "kv_bytes_per_elem" => kv_bytes_per_elem = expect_u64(v)?,
+            "alpha" => alpha = expect_f64(v)?,
+            "beta" => beta = expect_f64(v)?,
+            "min_phase_sep" => min_phase_sep = expect_f64(v)?,
+            "position_stride" => position_stride = expect_u64(v)?,
+            "llama3_low_freq_factor" => llama3_low_freq_factor = expect_f64(v)?,
+            "llama3_high_freq_factor" => llama3_high_freq_factor = expect_f64(v)?,
+            "llama3_factor" => llama3_factor = Some(expect_f64(v)?),
+            "dynamic_ntk_alpha" => dynamic_ntk_alpha = expect_f64(v)?,
+            "longrope_factors" => {
+                longrope_factors = Some(expect_f64_array(
+                    v,
+                    "field longrope_factors must be a JSON array of numbers",
+                )?);
+            }
+            "max_ood_pairs" => max_ood_pairs = expect_u64(v)?,
+            "max_collapse_pairs" => max_collapse_pairs = expect_u64(v)?,
+            "max_nyquist_pairs" => max_nyquist_pairs = expect_u64(v)?,
+            "max_kv_cache_mib" => max_kv_cache_mib = Some(expect_f64(v)?),
+            _ => {
+                return Err(ProbeError::new(
+                    ErrorCode::JsonSchemaMismatch,
+                    "unknown key in sweep input object",
+                ));
+            }
+        }
+    }
+
+    let d_u64 =
+        d.ok_or_else(|| ProbeError::new(ErrorCode::JsonSchemaMismatch, "missing required key d"))?;
+    let l_train_u64 = l_train.ok_or_else(|| {
+        ProbeError::new(
+            ErrorCode::JsonSchemaMismatch,
+            "missing required key l_train",
+        )
+    })?;
+    let l_ext_values = l_ext_values.ok_or_else(|| {
+        ProbeError::new(
+            ErrorCode::JsonSchemaMismatch,
+            "missing required key l_ext_values",
+        )
+    })?;
+    let bases = bases.ok_or_else(|| {
+        ProbeError::new(ErrorCode::JsonSchemaMismatch, "missing required key bases")
+    })?;
+
+    let d_u32 = u32::try_from(d_u64).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::HeadDimOutOfRange,
+            "head dimension d must be in 2..=4096",
+        )
+    })?;
+    let stride_u32 = u32::try_from(position_stride).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::StrideOutOfRange,
+            "position_stride must be in 1..=64",
+        )
+    })?;
+    let q_heads = u32::try_from(num_query_heads).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidGqaGeometry,
+            "num_query_heads must be in 1..=256",
+        )
+    })?;
+    let kv_heads = u32::try_from(num_kv_heads).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidGqaGeometry,
+            "num_kv_heads must be in 1..=256",
+        )
+    })?;
+    let layers = u32::try_from(num_layers).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidGqaGeometry,
+            "num_layers must be in 1..=256",
+        )
+    })?;
+    let kv_bytes = u32::try_from(kv_bytes_per_elem).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidGqaGeometry,
+            "kv_bytes_per_elem must be 1, 2, or 4",
+        )
+    })?;
+    let max_ood = u32::try_from(max_ood_pairs).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidSweepSpec,
+            "max_ood_pairs exceeds u32 range",
+        )
+    })?;
+    let max_col = u32::try_from(max_collapse_pairs).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidSweepSpec,
+            "max_collapse_pairs exceeds u32 range",
+        )
+    })?;
+    let max_nyq = u32::try_from(max_nyquist_pairs).map_err(|_| {
+        ProbeError::new(
+            ErrorCode::InvalidSweepSpec,
+            "max_nyquist_pairs exceeds u32 range",
+        )
+    })?;
+
+    let spec = SweepSpec {
+        d: d_u32,
+        l_train: l_train_u64,
+        l_ext_values,
+        bases,
+        methods: methods.unwrap_or_else(ScalingMethod::all_default),
+        architecture: ArchitectureProfile {
+            num_query_heads: q_heads,
+            num_kv_heads: kv_heads,
+            num_layers: layers,
+            kv_bytes_per_elem: kv_bytes,
+        },
+        alpha,
+        beta,
+        min_phase_sep,
+        position_stride: stride_u32,
+        llama3_low_freq_factor,
+        llama3_high_freq_factor,
+        llama3_factor,
+        dynamic_ntk_alpha,
+        longrope_factors,
+        max_ood_pairs: max_ood,
+        max_collapse_pairs: max_col,
+        max_nyquist_pairs: max_nyq,
+        max_kv_cache_mib,
+    };
+    spec.validate()?;
+
+    Ok(SweepInput { name, spec })
 }
 
 pub fn extract_sink_input(val: JsonValue) -> Result<SinkInput, ProbeError> {

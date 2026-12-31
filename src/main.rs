@@ -11,17 +11,22 @@ use rope_sink_probe::config::{
 use rope_sink_probe::error::{ErrorCode, ProbeError};
 use rope_sink_probe::json_emit::{
     write_compare_report_json, write_error_json, write_rope_report_json, write_sink_report_json,
-    write_spectral_report_json, EmitError,
+    write_spectral_report_json, write_sweep_report_json, EmitError,
 };
 use rope_sink_probe::json_parse::{
     extract_analyze_input, extract_compare_input, extract_sink_input, extract_spectral_input,
-    parse_json,
+    extract_sweep_input, parse_json,
 };
 use rope_sink_probe::rope::{analyze_rope, RopeReport};
 use rope_sink_probe::sink::{analyze_sink_row, SinkRowReport};
 use rope_sink_probe::spectral::analyze_spectral;
+use rope_sink_probe::sweep::{
+    analyze_sweep, ArchitectureProfile, SweepSpec, DEFAULT_KV_BYTES_PER_ELEM, DEFAULT_NUM_KV_HEADS,
+    DEFAULT_NUM_LAYERS, DEFAULT_NUM_QUERY_HEADS,
+};
 use rope_sink_probe::table_emit::{
     write_compare_table, write_rope_table, write_sink_table, write_spectral_table,
+    write_sweep_table,
 };
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Write};
@@ -65,6 +70,16 @@ enum CommandSpec {
         format: OutputFormat,
         strict: bool,
     },
+    SweepInput {
+        input: String,
+        format: OutputFormat,
+        strict: bool,
+    },
+    SweepSpec {
+        spec: SweepSpec,
+        format: OutputFormat,
+        strict: bool,
+    },
 }
 
 const HELP_TEXT: &str = "\
@@ -86,6 +101,15 @@ USAGE:
                           [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
                           [--longrope-factors <csv>] [--format json|table] [--strict]
   rope-sink-probe spectral --input <FILE|-> [--format json|table] [--strict]
+  rope-sink-probe sweep    --input <FILE|-> [--format json|table] [--strict]
+  rope-sink-probe sweep    --d <N> --l-train <N> --l-ext-list <csv> --bases <csv>
+                           [--q-heads <N>] [--kv-heads <N>] [--layers <N>] [--kv-bytes 1|2|4]
+                           [--alpha <F>] [--beta <F>] [--min-phase-sep <F>] [--stride <N>]
+                           [--methods <csv|all>] [--llama3-low-freq-factor <F>]
+                           [--llama3-high-freq-factor <F>] [--llama3-factor <F>]
+                           [--dynamic-ntk-alpha <F>] [--max-kv-mib <F>]
+                           [--max-ood-pairs <N>] [--max-collapse-pairs <N>]
+                           [--max-nyquist-pairs <N>] [--format json|table] [--strict]
   rope-sink-probe sink    --input <FILE|-> [--format json|table] [--strict]
 
 NOTES:
@@ -197,11 +221,39 @@ fn parse_longrope_factors_csv(v: &str) -> Result<Vec<f64>, ProbeError> {
     Ok(parsed)
 }
 
+fn parse_u64_csv(v: &str) -> Result<Vec<u64>, ProbeError> {
+    if v.is_empty() {
+        return Err(ProbeError::new(
+            ErrorCode::InvalidSweepSpec,
+            "integer list must not be empty",
+        ));
+    }
+    let mut parsed = Vec::new();
+    for part in v.split(',') {
+        parsed.push(parse_strict_u64(part, ErrorCode::InvalidCliArgs)?);
+    }
+    Ok(parsed)
+}
+
+fn parse_f64_csv(v: &str) -> Result<Vec<f64>, ProbeError> {
+    if v.is_empty() {
+        return Err(ProbeError::new(
+            ErrorCode::InvalidSweepSpec,
+            "float list must not be empty",
+        ));
+    }
+    let mut parsed = Vec::new();
+    for part in v.split(',') {
+        parsed.push(parse_strict_f64(part, ErrorCode::InvalidCliArgs)?);
+    }
+    Ok(parsed)
+}
+
 fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
     if args.is_empty() {
         return Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "missing subcommand; expected analyze, rope, compare, spectral, or sink",
+            "missing subcommand; expected analyze, rope, compare, spectral, sweep, or sink",
         ));
     }
     if matches!(args[0].as_str(), "--help" | "-h") && args.len() == 1 {
@@ -579,9 +631,469 @@ fn parse_cli(args: &[String]) -> Result<CommandSpec, ProbeError> {
                 })
             }
         }
+        "sweep" => {
+            let mut input: Option<String> = None;
+            let mut has_inline_flag = false;
+            let mut d: Option<u64> = None;
+            let mut l_train: Option<u64> = None;
+            let mut l_ext_list: Option<Vec<u64>> = None;
+            let mut bases: Option<Vec<f64>> = None;
+            let mut q_heads: Option<u64> = None;
+            let mut kv_heads: Option<u64> = None;
+            let mut layers: Option<u64> = None;
+            let mut kv_bytes: Option<u64> = None;
+            let mut alpha: Option<f64> = None;
+            let mut beta: Option<f64> = None;
+            let mut min_phase_sep: Option<f64> = None;
+            let mut stride: Option<u64> = None;
+            let mut methods: Option<Vec<ScalingMethod>> = None;
+            let mut llama3_low: Option<f64> = None;
+            let mut llama3_high: Option<f64> = None;
+            let mut llama3_factor: Option<f64> = None;
+            let mut dynamic_ntk_alpha: Option<f64> = None;
+            let mut max_kv_mib: Option<f64> = None;
+            let mut max_ood_pairs: Option<u64> = None;
+            let mut max_collapse_pairs: Option<u64> = None;
+            let mut max_nyquist_pairs: Option<u64> = None;
+            let mut format: Option<OutputFormat> = None;
+            let mut strict = false;
+
+            let mut idx = 1;
+            while idx < args.len() {
+                let (flag, inline) = split_flag(&args[idx]);
+                match flag {
+                    "--help" | "-h" => return Ok(CommandSpec::Help),
+                    "--input" => {
+                        if input.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --input flag",
+                            ));
+                        }
+                        input = Some(next_flag_value(args, &mut idx, inline)?.to_string());
+                    }
+                    "--d" => {
+                        has_inline_flag = true;
+                        if d.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --d flag",
+                            ));
+                        }
+                        d = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--l-train" => {
+                        has_inline_flag = true;
+                        if l_train.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --l-train flag",
+                            ));
+                        }
+                        l_train = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--l-ext-list" => {
+                        has_inline_flag = true;
+                        if l_ext_list.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --l-ext-list flag",
+                            ));
+                        }
+                        l_ext_list = Some(parse_u64_csv(next_flag_value(args, &mut idx, inline)?)?);
+                    }
+                    "--bases" => {
+                        has_inline_flag = true;
+                        if bases.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --bases flag",
+                            ));
+                        }
+                        bases = Some(parse_f64_csv(next_flag_value(args, &mut idx, inline)?)?);
+                    }
+                    "--q-heads" => {
+                        has_inline_flag = true;
+                        if q_heads.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --q-heads flag",
+                            ));
+                        }
+                        q_heads = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--kv-heads" => {
+                        has_inline_flag = true;
+                        if kv_heads.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --kv-heads flag",
+                            ));
+                        }
+                        kv_heads = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--layers" => {
+                        has_inline_flag = true;
+                        if layers.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --layers flag",
+                            ));
+                        }
+                        layers = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--kv-bytes" => {
+                        has_inline_flag = true;
+                        if kv_bytes.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --kv-bytes flag",
+                            ));
+                        }
+                        kv_bytes = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--alpha" => {
+                        has_inline_flag = true;
+                        if alpha.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --alpha flag",
+                            ));
+                        }
+                        alpha = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--beta" => {
+                        has_inline_flag = true;
+                        if beta.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --beta flag",
+                            ));
+                        }
+                        beta = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--min-phase-sep" => {
+                        has_inline_flag = true;
+                        if min_phase_sep.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --min-phase-sep flag",
+                            ));
+                        }
+                        min_phase_sep = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--stride" => {
+                        has_inline_flag = true;
+                        if stride.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --stride flag",
+                            ));
+                        }
+                        stride = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--methods" => {
+                        has_inline_flag = true;
+                        if methods.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --methods flag",
+                            ));
+                        }
+                        methods =
+                            Some(parse_methods_csv(next_flag_value(args, &mut idx, inline)?)?);
+                    }
+                    "--llama3-low-freq-factor" => {
+                        has_inline_flag = true;
+                        if llama3_low.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-low-freq-factor flag",
+                            ));
+                        }
+                        llama3_low = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--llama3-high-freq-factor" => {
+                        has_inline_flag = true;
+                        if llama3_high.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-high-freq-factor flag",
+                            ));
+                        }
+                        llama3_high = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--llama3-factor" => {
+                        has_inline_flag = true;
+                        if llama3_factor.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --llama3-factor flag",
+                            ));
+                        }
+                        llama3_factor = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--dynamic-ntk-alpha" => {
+                        has_inline_flag = true;
+                        if dynamic_ntk_alpha.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --dynamic-ntk-alpha flag",
+                            ));
+                        }
+                        dynamic_ntk_alpha = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--max-kv-mib" => {
+                        has_inline_flag = true;
+                        if max_kv_mib.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --max-kv-mib flag",
+                            ));
+                        }
+                        max_kv_mib = Some(parse_strict_f64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--max-ood-pairs" => {
+                        has_inline_flag = true;
+                        if max_ood_pairs.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --max-ood-pairs flag",
+                            ));
+                        }
+                        max_ood_pairs = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--max-collapse-pairs" => {
+                        has_inline_flag = true;
+                        if max_collapse_pairs.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --max-collapse-pairs flag",
+                            ));
+                        }
+                        max_collapse_pairs = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--max-nyquist-pairs" => {
+                        has_inline_flag = true;
+                        if max_nyquist_pairs.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --max-nyquist-pairs flag",
+                            ));
+                        }
+                        max_nyquist_pairs = Some(parse_strict_u64(
+                            next_flag_value(args, &mut idx, inline)?,
+                            ErrorCode::InvalidCliArgs,
+                        )?);
+                    }
+                    "--format" => {
+                        if format.is_some() {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "duplicate --format flag",
+                            ));
+                        }
+                        format = Some(parse_format(next_flag_value(args, &mut idx, inline)?)?);
+                    }
+                    "--strict" => {
+                        if inline.is_some() || strict {
+                            return Err(ProbeError::new(
+                                ErrorCode::InvalidCliArgs,
+                                "invalid or duplicate --strict flag",
+                            ));
+                        }
+                        strict = true;
+                    }
+                    _ => {
+                        return Err(ProbeError::new(
+                            ErrorCode::InvalidCliArgs,
+                            "unknown CLI argument",
+                        ));
+                    }
+                }
+                idx += 1;
+            }
+
+            if let Some(inp) = input {
+                if has_inline_flag {
+                    return Err(ProbeError::new(
+                        ErrorCode::InvalidCliArgs,
+                        "cannot combine --input with inline sweep flags",
+                    ));
+                }
+                return Ok(CommandSpec::SweepInput {
+                    input: inp,
+                    format: format.unwrap_or(OutputFormat::Json),
+                    strict,
+                });
+            }
+
+            let d_u64 = d.ok_or_else(|| {
+                ProbeError::new(ErrorCode::InvalidCliArgs, "missing required --d flag")
+            })?;
+            let l_train_u64 = l_train.ok_or_else(|| {
+                ProbeError::new(ErrorCode::InvalidCliArgs, "missing required --l-train flag")
+            })?;
+            let l_ext_values = l_ext_list.ok_or_else(|| {
+                ProbeError::new(
+                    ErrorCode::InvalidCliArgs,
+                    "missing required --l-ext-list flag",
+                )
+            })?;
+            let bases = bases.ok_or_else(|| {
+                ProbeError::new(ErrorCode::InvalidCliArgs, "missing required --bases flag")
+            })?;
+
+            let d_u32 = u32::try_from(d_u64).map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::HeadDimOutOfRange,
+                    "head dimension d must be in 2..=4096",
+                )
+            })?;
+            let stride_u32 = u32::try_from(stride.unwrap_or(u64::from(DEFAULT_POSITION_STRIDE)))
+                .map_err(|_| {
+                    ProbeError::new(
+                        ErrorCode::StrideOutOfRange,
+                        "position_stride must be in 1..=64",
+                    )
+                })?;
+            let q_heads_u32 = u32::try_from(q_heads.unwrap_or(u64::from(DEFAULT_NUM_QUERY_HEADS)))
+                .map_err(|_| {
+                    ProbeError::new(
+                        ErrorCode::InvalidGqaGeometry,
+                        "num_query_heads must be in 1..=256",
+                    )
+                })?;
+            let kv_heads_u32 = u32::try_from(kv_heads.unwrap_or(u64::from(DEFAULT_NUM_KV_HEADS)))
+                .map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::InvalidGqaGeometry,
+                    "num_kv_heads must be in 1..=256",
+                )
+            })?;
+            let layers_u32 = u32::try_from(layers.unwrap_or(u64::from(DEFAULT_NUM_LAYERS)))
+                .map_err(|_| {
+                    ProbeError::new(
+                        ErrorCode::InvalidGqaGeometry,
+                        "num_layers must be in 1..=256",
+                    )
+                })?;
+            let kv_bytes_u32 = u32::try_from(
+                kv_bytes.unwrap_or(u64::from(DEFAULT_KV_BYTES_PER_ELEM)),
+            )
+            .map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::InvalidGqaGeometry,
+                    "kv_bytes_per_elem must be 1, 2, or 4",
+                )
+            })?;
+            let max_ood = u32::try_from(max_ood_pairs.unwrap_or(0)).map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::InvalidSweepSpec,
+                    "max_ood_pairs exceeds u32 range",
+                )
+            })?;
+            let max_col = u32::try_from(max_collapse_pairs.unwrap_or(0)).map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::InvalidSweepSpec,
+                    "max_collapse_pairs exceeds u32 range",
+                )
+            })?;
+            let max_nyq = u32::try_from(max_nyquist_pairs.unwrap_or(0)).map_err(|_| {
+                ProbeError::new(
+                    ErrorCode::InvalidSweepSpec,
+                    "max_nyquist_pairs exceeds u32 range",
+                )
+            })?;
+
+            let spec = SweepSpec {
+                d: d_u32,
+                l_train: l_train_u64,
+                l_ext_values,
+                bases,
+                methods: methods.unwrap_or_else(ScalingMethod::all_default),
+                architecture: ArchitectureProfile {
+                    num_query_heads: q_heads_u32,
+                    num_kv_heads: kv_heads_u32,
+                    num_layers: layers_u32,
+                    kv_bytes_per_elem: kv_bytes_u32,
+                },
+                alpha: alpha.unwrap_or(DEFAULT_ALPHA),
+                beta: beta.unwrap_or(DEFAULT_BETA),
+                min_phase_sep: min_phase_sep.unwrap_or(DEFAULT_MIN_PHASE_SEP),
+                position_stride: stride_u32,
+                llama3_low_freq_factor: llama3_low.unwrap_or(DEFAULT_LLAMA3_LOW_FREQ_FACTOR),
+                llama3_high_freq_factor: llama3_high.unwrap_or(DEFAULT_LLAMA3_HIGH_FREQ_FACTOR),
+                llama3_factor,
+                dynamic_ntk_alpha: dynamic_ntk_alpha.unwrap_or(DEFAULT_DYNAMIC_NTK_ALPHA),
+                longrope_factors: None,
+                max_ood_pairs: max_ood,
+                max_collapse_pairs: max_col,
+                max_nyquist_pairs: max_nyq,
+                max_kv_cache_mib: max_kv_mib,
+            };
+            spec.validate()?;
+
+            Ok(CommandSpec::SweepSpec {
+                spec,
+                format: format.unwrap_or(OutputFormat::Json),
+                strict,
+            })
+        }
         _ => Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "unknown subcommand; expected analyze, rope, compare, spectral, or sink",
+            "unknown subcommand; expected analyze, rope, compare, spectral, sweep, or sink",
         )),
     }
 }
@@ -833,6 +1345,77 @@ fn run() -> Result<u8, ProbeError> {
                 .map_err(map_emit_err)?,
                 OutputFormat::Table => {
                     write_spectral_table(&mut stdout, &parsed.spec, &report).map_err(|_| {
+                        ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+                    })?;
+                }
+            }
+            stdout.flush().map_err(|_| {
+                ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+            })?;
+
+            if strict && anomalies {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "strict check failed: policy anomalies detected");
+                let _ = stderr.flush();
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        CommandSpec::SweepInput {
+            input,
+            format,
+            strict,
+        } => {
+            let text = read_bounded_input(&input)?;
+            let dom = parse_json(&text)?;
+            drop(text);
+            let parsed = extract_sweep_input(dom)?;
+            let report = analyze_sweep(&parsed.spec)?;
+            let anomalies = report.strict_anomalies_detected;
+
+            let mut stdout = BufWriter::new(io::stdout().lock());
+            match format {
+                OutputFormat::Json => write_sweep_report_json(
+                    &mut stdout,
+                    parsed.name.as_deref(),
+                    &parsed.spec,
+                    &report,
+                )
+                .map_err(map_emit_err)?,
+                OutputFormat::Table => {
+                    write_sweep_table(&mut stdout, &parsed.spec, &report).map_err(|_| {
+                        ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+                    })?;
+                }
+            }
+            stdout.flush().map_err(|_| {
+                ProbeError::new(ErrorCode::IoError, "failed to write output stream")
+            })?;
+
+            if strict && anomalies {
+                let mut stderr = io::stderr().lock();
+                let _ = writeln!(stderr, "strict check failed: policy anomalies detected");
+                let _ = stderr.flush();
+                Ok(1)
+            } else {
+                Ok(0)
+            }
+        }
+        CommandSpec::SweepSpec {
+            spec,
+            format,
+            strict,
+        } => {
+            let report = analyze_sweep(&spec)?;
+            let anomalies = report.strict_anomalies_detected;
+
+            let mut stdout = BufWriter::new(io::stdout().lock());
+            match format {
+                OutputFormat::Json => write_sweep_report_json(&mut stdout, None, &spec, &report)
+                    .map_err(map_emit_err)?,
+                OutputFormat::Table => {
+                    write_sweep_table(&mut stdout, &spec, &report).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }

@@ -3,6 +3,7 @@ use crate::config::RopeSpec;
 use crate::rope::RopeReport;
 use crate::sink::SinkRowReport;
 use crate::spectral::{SpectralReport, SpectralSpec};
+use crate::sweep::{SweepReport, SweepSpec};
 use std::io;
 
 fn fmt_num(x: f64) -> String {
@@ -246,6 +247,70 @@ pub fn write_spectral_table<W: io::Write>(
             fmt_num(m.effective_spectral_rank),
             m.collision_lag_count,
             m.sink_induced_rows
+        )?;
+    }
+    Ok(())
+}
+
+pub fn write_sweep_table<W: io::Write>(
+    w: &mut W,
+    spec: &SweepSpec,
+    report: &SweepReport,
+) -> io::Result<()> {
+    let method_w = report
+        .cells
+        .iter()
+        .map(|c| c.method.as_str().len())
+        .max()
+        .unwrap_or(12)
+        .max(12);
+    let divider_w = 132 + (method_w - 12);
+    writeln!(
+        w,
+        "GQA Context-Extension Sweep (d={}, L_train={}, topology={}, Q={}, KV={}, layers={}, kv_bytes_per_tok={}, passing={}/{})",
+        spec.d,
+        spec.l_train,
+        report.attention_topology.as_str(),
+        spec.architecture.num_query_heads,
+        spec.architecture.num_kv_heads,
+        spec.architecture.num_layers,
+        report.kv_cache_bytes_per_token,
+        report.summary.passing_cells,
+        report.summary.total_cells
+    )?;
+    writeln!(
+        w,
+        "{:>10} {:>12} {:<method_w$} {:>10} {:>5} {:>5} {:>5} {:>6} {:>10} {:>10} {:>10} {:>6}",
+        "l_ext",
+        "base",
+        "method",
+        "kv_mib",
+        "ood",
+        "col",
+        "nyq",
+        "anom",
+        "aff_q_pr",
+        "usable",
+        "max_comp",
+        "pass"
+    )?;
+    writeln!(w, "{}", "-".repeat(divider_w))?;
+    for c in &report.cells {
+        writeln!(
+            w,
+            "{:>10} {:>12} {:<method_w$} {:>10} {:>5} {:>5} {:>5} {:>6} {:>10} {:>10} {:>10} {:>6}",
+            c.l_ext,
+            fmt_num(c.base),
+            c.method.as_str(),
+            fmt_num(c.kv_cache_mib),
+            c.ood_pair_count,
+            c.collapse_pair_count,
+            c.nyquist_pair_count,
+            c.anomalous_pair_count,
+            c.affected_q_head_pairs,
+            fmt_num(c.usable_band_fraction),
+            fmt_num(c.max_compression_ratio),
+            c.passes_policy
         )?;
     }
     Ok(())

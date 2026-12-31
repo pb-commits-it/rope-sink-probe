@@ -33,6 +33,9 @@ pub enum ErrorCode {
     LogitScaleOutOfRange,
     SinkThresholdOutOfRange,
     InvalidSpectralParams,
+    InvalidGqaGeometry,
+    SweepGridTooLarge,
+    InvalidSweepSpec,
     NonFiniteOutput,
     IoError,
 }
@@ -71,6 +74,9 @@ impl ErrorCode {
             Self::LogitScaleOutOfRange => "LOGIT_SCALE_OUT_OF_RANGE",
             Self::SinkThresholdOutOfRange => "SINK_THRESHOLD_OUT_OF_RANGE",
             Self::InvalidSpectralParams => "INVALID_SPECTRAL_PARAMS",
+            Self::InvalidGqaGeometry => "INVALID_GQA_GEOMETRY",
+            Self::SweepGridTooLarge => "SWEEP_GRID_TOO_LARGE",
+            Self::InvalidSweepSpec => "INVALID_SWEEP_SPEC",
             Self::NonFiniteOutput => "NON_FINITE_OUTPUT",
             Self::IoError => "IO_ERROR",
         }

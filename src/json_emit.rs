@@ -7,6 +7,7 @@ use crate::spectral::{
     CoupledSinkRowReport, MethodSpectralReport, SpectralReport, SpectralSpec,
     SPECTRAL_SCHEMA_VERSION,
 };
+use crate::sweep::{SweepCellSummary, SweepReport, SweepSpec, SWEEP_SCHEMA_VERSION};
 use std::io;
 
 pub const REPORT_SCHEMA_VERSION: &str = "rope-sink-probe-report-v1";
@@ -690,6 +691,182 @@ pub fn write_spectral_report_json<W: io::Write>(
     writeln!(
         w,
         ",\"strict_anomalies_detected\":{}}}",
+        report.strict_anomalies_detected
+    )?;
+    Ok(())
+}
+
+fn write_sweep_cell<W: io::Write>(w: &mut W, c: &SweepCellSummary) -> Result<(), EmitError> {
+    write!(w, "{{\"l_ext\":{},\"base\":", c.l_ext)?;
+    write_json_f64(w, c.base)?;
+    w.write_all(b",\"method\":")?;
+    write_json_string(w, c.method.as_str())?;
+    w.write_all(b",\"extension_factor\":")?;
+    write_json_f64(w, c.extension_factor)?;
+    w.write_all(b",\"attention_topology\":")?;
+    write_json_string(w, c.attention_topology.as_str())?;
+    write!(
+        w,
+        ",\"gqa_group_size\":{},\"kv_cache_bytes\":{},\"kv_cache_mib\":",
+        c.gqa_group_size, c.kv_cache_bytes
+    )?;
+    write_json_f64(w, c.kv_cache_mib)?;
+    write!(
+        w,
+        ",\"ood_pair_count\":{},\"collapse_pair_count\":{},\"nyquist_pair_count\":{},\"anomalous_pair_count\":{},\"affected_q_head_pairs\":{},\"usable_band_fraction\":",
+        c.ood_pair_count,
+        c.collapse_pair_count,
+        c.nyquist_pair_count,
+        c.anomalous_pair_count,
+        c.affected_q_head_pairs
+    )?;
+    write_json_f64(w, c.usable_band_fraction)?;
+    w.write_all(b",\"max_compression_ratio\":")?;
+    write_json_f64(w, c.max_compression_ratio)?;
+    write!(w, ",\"passes_policy\":{}}}", c.passes_policy)?;
+    Ok(())
+}
+
+pub fn write_sweep_report_json<W: io::Write>(
+    w: &mut W,
+    name: Option<&str>,
+    spec: &SweepSpec,
+    report: &SweepReport,
+) -> Result<(), EmitError> {
+    w.write_all(b"{\"schema_version\":")?;
+    write_json_string(w, SWEEP_SCHEMA_VERSION)?;
+    w.write_all(b",\"mode\":\"sweep\"")?;
+    if let Some(n) = name {
+        w.write_all(b",\"name\":")?;
+        write_json_string(w, n)?;
+    }
+    write!(
+        w,
+        ",\"config\":{{\"d\":{},\"l_train\":{},\"l_ext_values\":[",
+        spec.d, spec.l_train
+    )?;
+    for (idx, &le) in report.sorted_l_ext_values.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write!(w, "{le}")?;
+    }
+    w.write_all(b"],\"bases\":[")?;
+    for (idx, &b) in report.sorted_bases.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_json_f64(w, b)?;
+    }
+    w.write_all(b"],\"methods\":[")?;
+    for (idx, m) in spec.methods.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_json_string(w, m.as_str())?;
+    }
+    w.write_all(b"],\"alpha\":")?;
+    write_json_f64(w, spec.alpha)?;
+    w.write_all(b",\"beta\":")?;
+    write_json_f64(w, spec.beta)?;
+    w.write_all(b",\"min_phase_sep\":")?;
+    write_json_f64(w, spec.min_phase_sep)?;
+    write!(w, ",\"position_stride\":{}", spec.position_stride)?;
+    if spec.methods.contains(&ScalingMethod::Llama3Smooth) {
+        w.write_all(b",\"llama3_low_freq_factor\":")?;
+        write_json_f64(w, spec.llama3_low_freq_factor)?;
+        w.write_all(b",\"llama3_high_freq_factor\":")?;
+        write_json_f64(w, spec.llama3_high_freq_factor)?;
+        if let Some(lf) = spec.llama3_factor {
+            w.write_all(b",\"llama3_factor\":")?;
+            write_json_f64(w, lf)?;
+        }
+    }
+    if spec.methods.contains(&ScalingMethod::DynamicNtk) {
+        w.write_all(b",\"dynamic_ntk_alpha\":")?;
+        write_json_f64(w, spec.dynamic_ntk_alpha)?;
+    }
+    if spec.methods.contains(&ScalingMethod::LongRope) {
+        if let Some(ref factors) = spec.longrope_factors {
+            w.write_all(b",\"longrope_factors\":[")?;
+            for (idx, &f) in factors.iter().enumerate() {
+                if idx > 0 {
+                    w.write_all(b",")?;
+                }
+                write_json_f64(w, f)?;
+            }
+            w.write_all(b"]")?;
+        }
+    }
+    write!(
+        w,
+        ",\"architecture\":{{\"num_query_heads\":{},\"num_kv_heads\":{},\"num_layers\":{},\"kv_bytes_per_elem\":{},\"attention_topology\":",
+        spec.architecture.num_query_heads,
+        spec.architecture.num_kv_heads,
+        spec.architecture.num_layers,
+        spec.architecture.kv_bytes_per_elem
+    )?;
+    write_json_string(w, report.attention_topology.as_str())?;
+    write!(
+        w,
+        ",\"gqa_group_size\":{},\"kv_cache_bytes_per_token\":{}}}",
+        report.gqa_group_size, report.kv_cache_bytes_per_token
+    )?;
+    write!(
+        w,
+        ",\"policy\":{{\"max_ood_pairs\":{},\"max_collapse_pairs\":{},\"max_nyquist_pairs\":{},\"max_kv_cache_mib\":",
+        spec.max_ood_pairs, spec.max_collapse_pairs, spec.max_nyquist_pairs
+    )?;
+    match spec.max_kv_cache_mib {
+        Some(cap) => write_json_f64(w, cap)?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b"}}")?;
+
+    let s = &report.summary;
+    write!(
+        w,
+        ",\"summary\":{{\"total_cells\":{},\"passing_cells\":{},\"failing_cells\":{},\"uncovered_l_ext_values\":[",
+        s.total_cells, s.passing_cells, s.failing_cells
+    )?;
+    for (idx, &le) in s.uncovered_l_ext_values.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write!(w, "{le}")?;
+    }
+    w.write_all(b"],\"max_safe_l_ext_overall\":")?;
+    match s.max_safe_l_ext_overall {
+        Some(v) => write!(w, "{v}")?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b",\"max_safe_l_ext_by_method\":{")?;
+    for (idx, &(method, val)) in s.max_safe_l_ext_by_method.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_json_string(w, method.as_str())?;
+        w.write_all(b":")?;
+        match val {
+            Some(v) => write!(w, "{v}")?,
+            None => w.write_all(b"null")?,
+        }
+    }
+    w.write_all(b"},\"recommended_cell\":")?;
+    match s.recommended_cell {
+        Some(ref cell) => write_sweep_cell(w, cell)?,
+        None => w.write_all(b"null")?,
+    }
+    w.write_all(b"},\"cells\":[")?;
+    for (idx, cell) in report.cells.iter().enumerate() {
+        if idx > 0 {
+            w.write_all(b",")?;
+        }
+        write_sweep_cell(w, cell)?;
+    }
+    writeln!(
+        w,
+        "],\"strict_anomalies_detected\":{}}}",
         report.strict_anomalies_detected
     )?;
     Ok(())
