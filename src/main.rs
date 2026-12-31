@@ -8,6 +8,9 @@ use rope_sink_probe::config::{
     DEFAULT_LLAMA3_LOW_FREQ_FACTOR, DEFAULT_MIN_PHASE_SEP, DEFAULT_POSITION_STRIDE, MAX_CLI_ARGS,
     MAX_CLI_ARG_BYTES, MAX_INPUT_BYTES,
 };
+use rope_sink_probe::csv_emit::{
+    write_compare_csv, write_rope_csv, write_sink_csv, write_spectral_csv, write_sweep_csv,
+};
 use rope_sink_probe::error::{ErrorCode, ProbeError};
 use rope_sink_probe::json_emit::{
     write_compare_report_json, write_error_json, write_rope_report_json, write_sink_report_json,
@@ -18,8 +21,14 @@ use rope_sink_probe::json_parse::{
     extract_sweep_input, parse_json,
 };
 use rope_sink_probe::rope::{analyze_rope, RopeReport};
+use rope_sink_probe::sarif_emit::{
+    write_rope_sarif, write_sink_sarif, write_spectral_sarif, write_sweep_sarif,
+};
 use rope_sink_probe::sink::{analyze_sink_row, SinkRowReport};
 use rope_sink_probe::spectral::analyze_spectral;
+use rope_sink_probe::svg_emit::{
+    write_rope_svg, write_sink_svg, write_spectral_svg, write_sweep_svg,
+};
 use rope_sink_probe::sweep::{
     analyze_sweep, ArchitectureProfile, SweepSpec, DEFAULT_KV_BYTES_PER_ELEM, DEFAULT_NUM_KV_HEADS,
     DEFAULT_NUM_LAYERS, DEFAULT_NUM_QUERY_HEADS,
@@ -36,6 +45,9 @@ use std::process::ExitCode;
 enum OutputFormat {
     Json,
     Table,
+    Csv,
+    Sarif,
+    Svg,
 }
 
 enum CommandSpec {
@@ -86,22 +98,22 @@ const HELP_TEXT: &str = "\
 rope-sink-probe - Offline deterministic RoPE context-extension aliasing & attention-sink diagnostics
 
 USAGE:
-  rope-sink-probe analyze --input <FILE|-> [--format json|table] [--strict]
-  rope-sink-probe rope    --d <N> --base <F> --l-train <N> --l-ext <N>
-                          [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
-                          [--stride <N>] [--methods <csv|all>]
-                          [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
-                          [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
-                          [--longrope-factors <csv>] [--format json|table] [--strict]
-  rope-sink-probe compare --input <FILE|-> [--format json|table] [--strict]
-  rope-sink-probe compare --d <N> --base <F> --l-train <N> --l-ext <N>
-                          [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
-                          [--stride <N>] [--methods <csv|all>]
-                          [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
-                          [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
-                          [--longrope-factors <csv>] [--format json|table] [--strict]
-  rope-sink-probe spectral --input <FILE|-> [--format json|table] [--strict]
-  rope-sink-probe sweep    --input <FILE|-> [--format json|table] [--strict]
+  rope-sink-probe analyze  --input <FILE|-> [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe rope     --d <N> --base <F> --l-train <N> --l-ext <N>
+                           [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
+                           [--stride <N>] [--methods <csv|all>]
+                           [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
+                           [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
+                           [--longrope-factors <csv>] [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe compare  --input <FILE|-> [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe compare  --d <N> --base <F> --l-train <N> --l-ext <N>
+                           [--alpha <F>] [--beta <F>] [--min-phase-sep <F>]
+                           [--stride <N>] [--methods <csv|all>]
+                           [--llama3-low-freq-factor <F>] [--llama3-high-freq-factor <F>]
+                           [--llama3-factor <F>] [--dynamic-ntk-alpha <F>]
+                           [--longrope-factors <csv>] [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe spectral --input <FILE|-> [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe sweep    --input <FILE|-> [--format json|table|csv|sarif|svg] [--strict]
   rope-sink-probe sweep    --d <N> --l-train <N> --l-ext-list <csv> --bases <csv>
                            [--q-heads <N>] [--kv-heads <N>] [--layers <N>] [--kv-bytes 1|2|4]
                            [--alpha <F>] [--beta <F>] [--min-phase-sep <F>] [--stride <N>]
@@ -109,8 +121,8 @@ USAGE:
                            [--llama3-high-freq-factor <F>] [--llama3-factor <F>]
                            [--dynamic-ntk-alpha <F>] [--max-kv-mib <F>]
                            [--max-ood-pairs <N>] [--max-collapse-pairs <N>]
-                           [--max-nyquist-pairs <N>] [--format json|table] [--strict]
-  rope-sink-probe sink    --input <FILE|-> [--format json|table] [--strict]
+                           [--max-nyquist-pairs <N>] [--format json|table|csv|sarif|svg] [--strict]
+  rope-sink-probe sink     --input <FILE|-> [--format json|table|csv|sarif|svg] [--strict]
 
 NOTES:
   YaRN ramp convention: implements the Peng et al. (2023) paper's continuous ramp
@@ -161,9 +173,12 @@ fn parse_format(val: &str) -> Result<OutputFormat, ProbeError> {
     match val {
         "json" => Ok(OutputFormat::Json),
         "table" => Ok(OutputFormat::Table),
+        "csv" => Ok(OutputFormat::Csv),
+        "sarif" => Ok(OutputFormat::Sarif),
+        "svg" => Ok(OutputFormat::Svg),
         _ => Err(ProbeError::new(
             ErrorCode::InvalidCliArgs,
-            "invalid --format value; expected json or table",
+            "invalid --format value; expected json, table, csv, sarif, or svg",
         )),
     }
 }
@@ -1198,6 +1213,16 @@ fn run() -> Result<u8, ProbeError> {
                         })?;
                     }
                 }
+                OutputFormat::Csv => {
+                    write_rope_csv(&mut stdout, &parsed.rope, &rope_rep).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => {
+                    write_rope_sarif(&mut stdout, "analyze", &rope_rep, &sink_reps)
+                        .map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_rope_svg(&mut stdout, &parsed.rope, &rope_rep).map_err(map_emit_err)?
+                }
             }
             stdout.flush().map_err(|_| {
                 ProbeError::new(ErrorCode::IoError, "failed to write output stream")
@@ -1236,6 +1261,15 @@ fn run() -> Result<u8, ProbeError> {
                     write_rope_table(&mut stdout, &spec, &rope_rep).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
+                }
+                OutputFormat::Csv => {
+                    write_rope_csv(&mut stdout, &spec, &rope_rep).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => {
+                    write_rope_sarif(&mut stdout, "rope", &rope_rep, &[]).map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_rope_svg(&mut stdout, &spec, &rope_rep).map_err(map_emit_err)?
                 }
             }
             stdout.flush().map_err(|_| {
@@ -1277,6 +1311,14 @@ fn run() -> Result<u8, ProbeError> {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }
+                OutputFormat::Csv => {
+                    write_compare_csv(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => write_rope_sarif(&mut stdout, "compare", &report.rope, &[])
+                    .map_err(map_emit_err)?,
+                OutputFormat::Svg => {
+                    write_rope_svg(&mut stdout, &parsed.rope, &report.rope).map_err(map_emit_err)?
+                }
             }
             stdout.flush().map_err(|_| {
                 ProbeError::new(ErrorCode::IoError, "failed to write output stream")
@@ -1307,6 +1349,14 @@ fn run() -> Result<u8, ProbeError> {
                     write_compare_table(&mut stdout, &spec, &report).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
+                }
+                OutputFormat::Csv => {
+                    write_compare_csv(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => write_rope_sarif(&mut stdout, "compare", &report.rope, &[])
+                    .map_err(map_emit_err)?,
+                OutputFormat::Svg => {
+                    write_rope_svg(&mut stdout, &spec, &report.rope).map_err(map_emit_err)?
                 }
             }
             stdout.flush().map_err(|_| {
@@ -1348,6 +1398,15 @@ fn run() -> Result<u8, ProbeError> {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }
+                OutputFormat::Csv => {
+                    write_spectral_csv(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => {
+                    write_spectral_sarif(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_spectral_svg(&mut stdout, &parsed.spec, &report).map_err(map_emit_err)?
+                }
             }
             stdout.flush().map_err(|_| {
                 ProbeError::new(ErrorCode::IoError, "failed to write output stream")
@@ -1388,6 +1447,13 @@ fn run() -> Result<u8, ProbeError> {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
                 }
+                OutputFormat::Csv => write_sweep_csv(&mut stdout, &report).map_err(map_emit_err)?,
+                OutputFormat::Sarif => {
+                    write_sweep_sarif(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_sweep_svg(&mut stdout, &parsed.spec, &report).map_err(map_emit_err)?
+                }
             }
             stdout.flush().map_err(|_| {
                 ProbeError::new(ErrorCode::IoError, "failed to write output stream")
@@ -1418,6 +1484,13 @@ fn run() -> Result<u8, ProbeError> {
                     write_sweep_table(&mut stdout, &spec, &report).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
+                }
+                OutputFormat::Csv => write_sweep_csv(&mut stdout, &report).map_err(map_emit_err)?,
+                OutputFormat::Sarif => {
+                    write_sweep_sarif(&mut stdout, &report).map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_sweep_svg(&mut stdout, &spec, &report).map_err(map_emit_err)?
                 }
             }
             stdout.flush().map_err(|_| {
@@ -1461,6 +1534,15 @@ fn run() -> Result<u8, ProbeError> {
                     write_sink_table(&mut stdout, &sink_reps).map_err(|_| {
                         ProbeError::new(ErrorCode::IoError, "failed to write output stream")
                     })?;
+                }
+                OutputFormat::Csv => {
+                    write_sink_csv(&mut stdout, &sink_reps).map_err(map_emit_err)?
+                }
+                OutputFormat::Sarif => {
+                    write_sink_sarif(&mut stdout, &sink_reps).map_err(map_emit_err)?
+                }
+                OutputFormat::Svg => {
+                    write_sink_svg(&mut stdout, &sink_reps).map_err(map_emit_err)?
                 }
             }
             stdout.flush().map_err(|_| {
